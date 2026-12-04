@@ -97,7 +97,7 @@ export class ErrorBoundary extends React.Component {
               Uygulama beklenmedik bir sorunla karşılaştı. Yeniden denemek için dokun.
             </Text>
 
-            {this.state.error ? (
+            {__DEV__ && this.state.error ? (
               <View style={styles.debugContainer}>
                 <Text style={styles.debugTitle}>Hata ayrıntısı</Text>
                 <Text style={styles.debugText}>{normalizeErrorText(this.state.error)}</Text>
@@ -107,6 +107,10 @@ export class ErrorBoundary extends React.Component {
                   </Text>
                 ) : null}
               </View>
+            ) : !__DEV__ && this.state.errorDigest ? (
+              <Text allowFontScaling style={styles.digestText}>
+                Hata kodu: {this.state.errorDigest}
+              </Text>
             ) : null}
 
             <Pressable
@@ -198,5 +202,11 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     fontSize: 11,
     lineHeight: 16,
+  },
+  digestText: {
+    color: colors.mutedSoft,
+    fontSize: typography.caption,
+    marginBottom: spacing.lg,
+    textAlign: 'center',
   },
 })

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { StatusBar } from 'expo-status-bar'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
@@ -5,6 +6,7 @@ import { CommonActions } from '@react-navigation/native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { getPrivacyPolicyUrl } from '../config/publicLinks'
+import { isPrivacyOptionsAvailable, openAdPrivacyOptions } from '../services/adManager'
 import {
   ABOUT_DATA_NOTE,
   ABOUT_DISCLAIMER_BODY,
@@ -16,6 +18,21 @@ import { colors, layout, spacing, typography } from '../theme'
 export default function Hakkinda({ navigation }) {
   const version = Constants.expoConfig?.version ?? '—'
   const privacyPolicyUrl = getPrivacyPolicyUrl()
+  const [privacyOptionsAvailable, setPrivacyOptionsAvailable] = useState(() => isPrivacyOptionsAvailable())
+  const [privacyBusy, setPrivacyBusy] = useState(false)
+
+  async function handleOpenPrivacyOptions() {
+    if (privacyBusy) {
+      return
+    }
+    setPrivacyBusy(true)
+    try {
+      await openAdPrivacyOptions()
+      setPrivacyOptionsAvailable(isPrivacyOptionsAvailable())
+    } finally {
+      setPrivacyBusy(false)
+    }
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -64,6 +81,21 @@ export default function Hakkinda({ navigation }) {
           >
             <Ionicons color={colors.accent} name="document-text-outline" size={18} />
             <Text style={styles.privacyLinkText}>Gizlilik Politikasını aç</Text>
+            <Ionicons color={colors.muted} name="chevron-forward" size={18} />
+          </Pressable>
+        ) : null}
+
+        {privacyOptionsAvailable ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={privacyBusy}
+            onPress={handleOpenPrivacyOptions}
+            style={({ pressed }) => [styles.privacyLink, pressed && styles.pressed]}
+          >
+            <Ionicons color={colors.accent} name="shield-checkmark-outline" size={18} />
+            <Text style={styles.privacyLinkText}>
+              {privacyBusy ? 'Gizlilik tercihleri açılıyor…' : 'Reklam ve gizlilik tercihleri'}
+            </Text>
             <Ionicons color={colors.muted} name="chevron-forward" size={18} />
           </Pressable>
         ) : null}

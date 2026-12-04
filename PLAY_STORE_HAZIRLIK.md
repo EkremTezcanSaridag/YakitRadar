@@ -37,7 +37,7 @@ Bu belge mağaza gönderimi öncesi kontrol listesi ve ilk adımları özetler. 
 - **Güncel dosyalar:** [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md), [`docs/index.html`](docs/index.html) (GitHub Pages), [`docs/data-safety.md`](docs/data-safety.md).
 - **Uygulama içi bağlantı:** `EXPO_PUBLIC_PRIVACY_POLICY_URL` tanımlıysa Bildirimler ekranında **Gizlilik Politikası** satırı görünür.
 - **Yayın URL'si:** GitHub Pages etkinleştirilirse `https://ekremtezcansaridag.github.io/YakitRadar/`; alternatif olarak herhangi bir statik URL kullanılabilir.
-- **Geocoder notu:** İl adına çevirme cihaz üzerinde yapılır; Android'de işletim sisteminin geocoder servisi kullanılabilir, koordinatlar bizim sunucumuza gitmez. Data safety formunda konum "toplanıyor, paylaşılmıyor" olarak işaretlenir.
+- **Çevrimdışı konum notu:** İl adına çevirme tamamen cihaz üzerinde gömülü 81 il koordinatıyla (Haversine) yapılır; koordinatlar sunucuya veya harici geocoder servisine gitmez. Data safety formunda konum "toplanıyor, paylaşılmıyor" olarak işaretlenir.
 
 ### Kod taraması — toplanan / senkronlanan veriler
 
@@ -56,7 +56,7 @@ Play Console **Data safety** formunda en az: bildirim tokeni, kurulum/cihaz tan�
 ## (c) `mobile/google-services.json` ve API anahtarı
 
 - Dosya yolu: `mobile/google-services.json` (Firebase / FCM yapılandırması).
-- **Yapılacak (Google Cloud Console):** Android uygulama kısıtı — paket adı `com.pompametre.app` + **EAS production** imza SHA-1 parmak izi; ilgili API’lerde “Android apps” kısıtı.
+- **Yapılacak (Google Cloud Console):** Android uygulama kısıtı — paket adı `com.yakitradar.app` + **EAS production** ve **Play App Signing** imza SHA-1 parmak izleri; ilgili API’lerde “Android apps” kısıtı.
 - **Repo riski:** Geçmiş commit’lerde düz metin anahtar sızıntısı olabilir; anahtarı Console’dan **rotate** edip eski anahtarı devre dışı bırakın. Anahtar değerini repoda veya PR’larda asla paylaşmayın.
 - CI/build: EAS secret veya build-time enjeksiyon tercih edilebilir (ayrı görev).
 

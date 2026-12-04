@@ -18,6 +18,7 @@ const mobileRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const repoRoot = join(mobileRoot, '..')
 
 const production = process.argv.includes('--production')
+const checkIos = process.argv.includes('--ios') || process.env.EAS_BUILD_PLATFORM === 'ios'
 const results = []
 
 function check(level, title, detail = '') {
@@ -92,7 +93,11 @@ if (!existsSync(googleServicesPath)) {
     if (packageName === android.package) {
       check('ok', `google-services.json paketi eşleşiyor: ${packageName}`)
     } else {
-      check('error', 'google-services.json paket adı uyuşmuyor', `dosya=${packageName} app.json=${android.package}`)
+      check(
+        'error',
+        'google-services.json paket adı uyuşmuyor',
+        `dosya=${packageName} app.json=${android.package} — Firebase Console'dan ${android.package} için yeni google-services.json indirip mobile/google-services.json üzerine yazın`,
+      )
     }
   } catch (error) {
     check('error', 'google-services.json okunamadı', error.message)
@@ -127,11 +132,23 @@ if (easJson.build?.production?.autoIncrement === true) {
   check('warn', 'production autoIncrement kapalı', 'versionCode elle artırılmalı')
 }
 
-// --- Gizlilik sayfası ---
+// --- Gizlilik sayfası & mağaza görselleri ---
 if (existsSync(join(repoRoot, 'docs', 'index.html'))) {
   check('ok', 'docs/index.html mevcut (GitHub Pages)')
 } else {
   check('warn', 'docs/index.html yok', 'Play gizlilik URL’si için gerekli')
+}
+
+if (existsSync(join(repoRoot, 'docs', 'store-assets', 'icon-512.png'))) {
+  check('ok', 'Play Store 512×512 ikonu mevcut')
+} else {
+  check('warn', 'docs/store-assets/icon-512.png yok', 'Play Store listesi için 512×512 PNG gerekir')
+}
+
+if (existsSync(join(repoRoot, 'docs', 'store-assets', 'feature-graphic-1024x500.png'))) {
+  check('ok', 'Play Store 1024×500 öne çıkan görsel mevcut')
+} else {
+  check('warn', 'docs/store-assets/feature-graphic-1024x500.png yok', 'Play Store listesi için 1024×500 görsel gerekir')
 }
 
 // --- Ortam değişkenleri ---
@@ -143,11 +160,11 @@ requireEnv('EXPO_PUBLIC_PRIVACY_POLICY_URL', {
 })
 requireEnv('ADMOB_ANDROID_APP_ID', {
   level: production ? 'error' : 'warn',
-  hint: 'Production build bu değer olmadan durur',
+  hint: 'Production Android build bu değer olmadan durur',
 })
 requireEnv('ADMOB_IOS_APP_ID', {
-  level: production ? 'error' : 'warn',
-  hint: 'Production build bu değer olmadan durur',
+  level: production && checkIos ? 'error' : 'warn',
+  hint: 'Yalnızca iOS build alacaksanız zorunlu (--platform android için gerekmez)',
 })
 requireEnv('EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_ANDROID', {
   level: 'warn',

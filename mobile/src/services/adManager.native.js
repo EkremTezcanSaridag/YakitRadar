@@ -1,6 +1,6 @@
 import { Platform } from 'react-native'
 import mobileAds, { AdEventType, InterstitialAd, TestIds } from 'react-native-google-mobile-ads'
-import { prepareAdsConsent } from './adConsent'
+import { prepareAdsConsent, showPrivacyOptionsForm } from './adConsent'
 import {
   createInterstitialPolicyState,
   markInterstitialShown,
@@ -18,6 +18,7 @@ let isAdLoaded = false
 let isAdLoading = false
 let adsEnabled = false
 let requestNonPersonalizedAdsOnly = true
+let privacyOptionsAvailable = false
 
 function resolveNativeInterstitialUnitId() {
   const logicalId = resolveInterstitialUnitId({
@@ -38,15 +39,30 @@ function resolveNativeInterstitialUnitId() {
   return logicalId
 }
 
+async function enableAndLoadAds(adUnitId) {
+  try {
+    await mobileAds().initialize()
+    adsEnabled = true
+    loadNextInterstitial(adUnitId)
+    return true
+  } catch (error) {
+    adsEnabled = false
+    logError('ads.init', error)
+    return false
+  }
+}
+
 export async function initAds() {
   const adUnitId = resolveNativeInterstitialUnitId()
 
   if (!adUnitId) {
     adsEnabled = false
+    privacyOptionsAvailable = false
     return
   }
 
   const consent = await prepareAdsConsent()
+  privacyOptionsAvailable = Boolean(consent.canShowPrivacyOptions)
 
   if (!consent.canRequestAds) {
     adsEnabled = false
@@ -54,15 +70,34 @@ export async function initAds() {
   }
 
   requestNonPersonalizedAdsOnly = consent.requestNonPersonalizedAdsOnly
+  await enableAndLoadAds(adUnitId)
+}
 
-  try {
-    await mobileAds().initialize()
-    adsEnabled = true
-    loadNextInterstitial(adUnitId)
-  } catch (error) {
-    adsEnabled = false
-    logError('ads.init', error)
+export function isPrivacyOptionsAvailable() {
+  return privacyOptionsAvailable
+}
+
+export async function openAdPrivacyOptions() {
+  const opened = await showPrivacyOptionsForm()
+  if (!opened) {
+    return false
   }
+
+  const adUnitId = resolveNativeInterstitialUnitId()
+  const consent = await prepareAdsConsent()
+  privacyOptionsAvailable = Boolean(consent.canShowPrivacyOptions)
+  requestNonPersonalizedAdsOnly = consent.requestNonPersonalizedAdsOnly
+  interstitialAd = null
+  isAdLoaded = false
+  isAdLoading = false
+
+  if (!adUnitId || !consent.canRequestAds) {
+    adsEnabled = false
+    return true
+  }
+
+  await enableAndLoadAds(adUnitId)
+  return true
 }
 
 export function loadNextInterstitial(adUnitId = resolveNativeInterstitialUnitId()) {

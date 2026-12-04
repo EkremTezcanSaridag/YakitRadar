@@ -72,7 +72,7 @@ export default function ExpectedChangeSection({
       </View>
       <View style={styles.footerRow}>
         <Text allowFontScaling style={styles.footerText}>
-          Haberlere göre · analiz {analysisTime ?? '--:--'}
+          Haberlere göre tahmin · kesin değildir · analiz {analysisTime ?? '--:--'}
           {' · '}
         </Text>
         <Pressable
