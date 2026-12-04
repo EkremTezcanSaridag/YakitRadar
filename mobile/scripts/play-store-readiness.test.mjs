@@ -9,10 +9,19 @@ const repoRoot = join(scriptsDir, '..', '..')
 
 const readText = (relativePath) => readFileSync(join(repoRoot, relativePath), 'utf8')
 const appJson = JSON.parse(readText('mobile/app.json'))
+const googleServices = JSON.parse(readText('mobile/google-services.json'))
 
 assert.equal(appJson.expo.android.package, 'com.yakitradar.app')
 assert.equal(appJson.expo.ios.bundleIdentifier, 'com.yakitradar.app')
 assert.equal(appJson.expo.scheme, 'yakitradar')
+
+const firebaseAndroidPackages = (googleServices.client ?? [])
+  .map((entry) => entry?.client_info?.android_client_info?.package_name)
+  .filter(Boolean)
+assert.ok(
+  firebaseAndroidPackages.includes(appJson.expo.android.package),
+  `google-services.json must include ${appJson.expo.android.package}`,
+)
 
 assert.ok(existsSync(join(repoRoot, 'docs/index.html')), 'docs/index.html must exist')
 assert.ok(existsSync(join(repoRoot, 'docs/.nojekyll')), 'docs/.nojekyll must exist')

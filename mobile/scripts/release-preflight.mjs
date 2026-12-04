@@ -89,14 +89,16 @@ if (!existsSync(googleServicesPath)) {
 } else {
   try {
     const googleServices = JSON.parse(readFileSync(googleServicesPath, 'utf8'))
-    const packageName = googleServices.client?.[0]?.client_info?.android_client_info?.package_name
-    if (packageName === android.package) {
-      check('ok', `google-services.json paketi eşleşiyor: ${packageName}`)
+    const packageNames = (googleServices.client ?? [])
+      .map((entry) => entry?.client_info?.android_client_info?.package_name)
+      .filter(Boolean)
+    if (packageNames.includes(android.package)) {
+      check('ok', `google-services.json paketi eşleşiyor: ${android.package}`)
     } else {
       check(
         'error',
         'google-services.json paket adı uyuşmuyor',
-        `dosya=${packageName} app.json=${android.package} — Firebase Console'dan ${android.package} için yeni google-services.json indirip mobile/google-services.json üzerine yazın`,
+        `dosya=[${packageNames.join(', ')}] app.json=${android.package} — Firebase Console'dan ${android.package} için yeni google-services.json indirip mobile/google-services.json üzerine yazın`,
       )
     }
   } catch (error) {
