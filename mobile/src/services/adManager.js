@@ -39,3 +39,11 @@ export function getAdClickCount() {
 export function resetAdClickCount() {
   policyState = createInterstitialPolicyState()
 }
+
+export function isPrivacyOptionsAvailable() {
+  return false
+}
+
+export async function openAdPrivacyOptions() {
+  return false
+}

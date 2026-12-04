@@ -2,14 +2,15 @@
 
 Bu belge, Yakıt Radar'ı Google Play'e çıkarmak için operatörün yapacağı adımları sırayla listeler. Repo tarafı hazır; aşağıdaki maddelerin çoğu **Play Console / Expo / AdMob / Google Cloud** panel işlemidir.
 
-**Mevcut durum (14 Kasım 2026):**
+**Mevcut durum (4 Aralık 2026):**
 
-- ✅ Sürüm `1.0.17`, paket `com.pompametre.app`, `versionCode` 13.
-- ✅ Üretim fiyat hattı stabil: 12 Kasım 22:18'den beri planlı koşular yeşil.
+- ✅ Sürüm `1.0.19`, paket `com.yakitradar.app`, `versionCode` 15.
+- ✅ Üretim fiyat hattı stabil; mobil ve backend testleri yeşil.
 - ✅ `production` profili AAB üretiyor (`eas.json`), `autoIncrement` açık.
-- ✅ Gizlilik politikası, Data safety özeti ve statik sayfa hazır.
-- ✅ APK ön kontrol aracı: `cd mobile && npm run release:preflight -- --production`.
-- ⚠️ Mağaza görselleri, AdMob gerçek kimlikleri, Play Console formları ve gizlilik URL'si operatör adımı.
+- ✅ Gizlilik politikası, Data safety özeti ve statik sayfa hazır (Hakkında ekranında UMP gizlilik tercihleri bağlı).
+- ✅ Mağaza görselleri hazır: `docs/store-assets/icon-512.png` (512×512) ve `docs/store-assets/feature-graphic-1024x500.png` (1024×500).
+- ✅ APK/AAB ön kontrol aracı: `cd mobile && npm run release:preflight -- --production`.
+- ⚠️ Telefon ekran görüntüleri, AdMob gerçek kimlikleri, `com.yakitradar.app` Firebase `google-services.json`, GitHub Pages etkinleştirme ve Play Console formları operatör adımı.
 
 ---
 
@@ -33,7 +34,7 @@ Expo dashboard → Project → **Environment variables**. `preview` ve `producti
 | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | ✅ | ✅ | Herkese açık anon anahtar |
 | `EXPO_PUBLIC_PRIVACY_POLICY_URL` | ✅ | ✅ | Play listesinde zorunlu |
 | `ADMOB_ANDROID_APP_ID` | opsiyonel | ✅ zorunlu | Eksikse production build durur |
-| `ADMOB_IOS_APP_ID` | opsiyonel | ✅ zorunlu | iOS yayını olmasa da build kontrolü ister |
+| `ADMOB_IOS_APP_ID` | opsiyonel | iOS için | Android-only (`--platform android`) build'de gerekli değil |
 | `EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_ANDROID` | opsiyonel | önerilir | Yoksa reklamlar kapalı |
 | `EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_IOS` | opsiyonel | önerilir | iOS için |
 
@@ -50,12 +51,11 @@ npm run release:preflight -- --production
 
 ## 3. AdMob kurulumu
 
-- [ ] AdMob hesabı → **Uygulama ekle** → Android, `com.pompametre.app`.
-- [ ] Android uygulama kimliği (`ca-app-pub-…~…`) → `ADMOB_ANDROID_APP_ID`.
-- [ ] iOS uygulama kimliği → `ADMOB_IOS_APP_ID` (build zorunluluğu).
-- [ ] Interstitial reklam birimi → `EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_ANDROID`.
-- [ ] **UMP / GDPR mesajı** AdMob → Privacy & messaging → GDPR'de yapılandırıldı.
-- [ ] `app-ads.txt` (opsiyonel ama önerilir): geliştirici web sitenizde yayınlayın; AdMob doğrulaması için.
+- [ ] AdMob hesabı (`apps.admob.com`) → **Uygulamalar → Uygulama ekle** → Android (*Henüz desteklenen bir uygulama mağazasında yayınlanmadı*), paket adı / mağaza adı: `Yakıt Radar`.
+- [ ] Android uygulama kimliği (`ca-app-pub-…~…`) → Expo `production` env `ADMOB_ANDROID_APP_ID`.
+- [ ] Geçiş reklamı (Interstitial) birimi → Expo `production` env `EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_ANDROID`.
+- [ ] **UMP / GDPR mesajı** AdMob → Privacy & messaging → GDPR'de yapılandırıldı (`Hakkında → Reklam ve gizlilik tercihleri` düğmesi gerekli bölgelerde otomatik görünür).
+- [ ] `docs/app-ads.txt` oluşturun: AdMob Yayıncı Kimliğinizi (`google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0`) ekleyip GitHub Pages ile yayınlayın.
 - [ ] Test reklamlarıyla akış doğrulandı; production'da test birimi kullanılmıyor.
 
 > Preview APK'da Google'ın örnek AdMob kimlikleri kullanılır; reklam geliri beklenmez. Gerçek gelir için production AAB gerekir.
@@ -64,7 +64,8 @@ npm run release:preflight -- --production
 
 ## 4. Firebase / Google Cloud API anahtarı
 
-- [ ] `google-services.json` içindeki API anahtarını Google Cloud Console'da **Android uygulama kısıtı** ile sınırla: paket `com.pompametre.app` + **EAS production imza SHA-1**.
+- [ ] Firebase Console (`gen-lang-client-0072735616`) → **Proje Ayarları → Uygulama ekle → Android (`com.yakitradar.app`)** → indirilen güncel dosyayı `mobile/google-services.json` üzerine yazın.
+- [ ] Google Cloud Console'da Android API anahtarı kısıtına `com.yakitradar.app` + **EAS production SHA-1** + **Play App Signing SHA-1** parmak izlerini ekleyin.
 - [ ] Gerekli API'ler yalnızca Firebase Cloud Messaging / Installations ile sınırlı.
 - [ ] Geçmiş commit'lerde anahtar görünüyorsa **rotate** et ve eskiyi devre dışı bırak.
 - [ ] Anahtar değeri repoya veya PR'a yazılmaz.
@@ -87,8 +88,8 @@ Alternatif: herhangi bir statik hosting URL'si kullanılabilir; `docs/index.html
 
 | Öğe | Gereksinim | Durum |
 |-----|------------|-------|
-| Uygulama ikonu | 512×512 PNG, 32-bit | ⚠️ `mobile/assets/icon.png`'den üretilecek |
-| Öne çıkan grafik | 1024×500 PNG/JPG | ⚠️ Eksik |
+| Uygulama ikonu | 512×512 PNG, 32-bit | ✅ `docs/store-assets/icon-512.png` hazır |
+| Öne çıkan grafik | 1024×500 PNG/JPG | ✅ `docs/store-assets/feature-graphic-1024x500.png` hazır |
 | Telefon ekran görüntüsü | 2–8 adet, min 320 px | ⚠️ Eksik (`docs/screenshots/`) |
 | 7" tablet ekran görüntüsü | Opsiyonel, önerilir | ⚠️ Eksik |
 | 10" tablet ekran görüntüsü | Opsiyonel, önerilir | ⚠️ Eksik |
@@ -138,7 +139,7 @@ Alternatif: herhangi bir statik hosting URL'si kullanılabilir; `docs/index.html
 - Advertising ID: toplanıyor, Google ile paylaşılıyor (reklam).
 - Veriler TLS ile şifreli; silme talebi e-posta ile.
 
-> Konum için "toplanıyor / paylaşılmıyor / uygulama işlevi" seçin. Geocoder cihaz üzerinde çalıştığı için üçüncü taraf paylaşımı olarak işaretlenmez.
+> Konum için "toplanıyor / paylaşılmıyor / uygulama işlevi" seçin. İl tespiti cihaz içinde gömülü koordinatlarla tamamen çevrimdışı yapıldığı için hiçbir sunucu veya üçüncü tarafa veri gitmez.
 
 ---
 

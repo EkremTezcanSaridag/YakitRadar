@@ -517,7 +517,7 @@ export default function Aracim() {
 
               <Text style={styles.fieldLabel}>Fiş Notu (İsteğe Bağlı)</Text>
               <View style={styles.inputShell}>
-                <TextInput value={receiptNotes} onChangeText={setReceiptNotes} placeholder="Örn: Shell Kadıköy - Şehir dışı seyahat öncesi" placeholderTextColor={colors.muted} style={styles.input} />
+                <TextInput value={receiptNotes} onChangeText={setReceiptNotes} placeholder="Örn: Kadıköy istasyonu - Şehir dışı seyahat öncesi" placeholderTextColor={colors.muted} style={styles.input} />
               </View>
 
               <Pressable onPress={handleAddReceipt} style={({ pressed }) => [styles.saveButton, pressed && styles.pressed, { marginTop: 18 }]}>

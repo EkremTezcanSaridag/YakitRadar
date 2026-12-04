@@ -15,7 +15,7 @@ Bu dosya Play Console **Data safety** formunu doldurmak için hazırlanmıştır
 
 **Toplanmayan:** Ad, e-posta, telefon, finansal bilgi, hassas konum (fine), sağlık, kişiler listesi.
 
-> **Konum notu:** Koordinatlar bizim sunucumuza gönderilmez. İl adına çevirme cihaz üzerinde yapılır; Android’de işletim sisteminin geocoder servisi (Google Play Hizmetleri) cihaz üzerinde kullanılabilir. Play formunda konum için “toplanıyor, paylaşılmıyor, uygulama işlevi” seçin; geocoder’ı üçüncü taraf paylaşımı olarak beyan etmek gerekmez çünkü veri cihazdan çıkmaz.
+> **Konum notu:** Koordinatlar hiçbir sunucuya veya harici coğrafi kodlama (geocoder) servisine gönderilmez (`locationCity.js`). Uygulama, cihaz içindeki 81 il merkezi koordinatıyla çevrimdışı mesafe hesabı (Haversine) yaparak en yakın ili seçer. Play formunda konum için “toplanıyor, paylaşılmıyor, uygulama işlevi” seçin; veri cihazdan çıkmaz.
 
 ## AD_ID bildirimi
 

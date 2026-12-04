@@ -9,7 +9,7 @@ const LAST_NOTIFIED_KEY = '@yakit-radar/last-notified-alerts'
 export const alertConditions = [
   { id: 'below_price', label: 'Fiyat Düşünce', icon: 'trending-down', desc: 'Litre fiyatı belirtilen tutarın altına inince' },
   { id: 'above_price', label: 'Fiyat Yükselince', icon: 'trending-up', desc: 'Litre fiyatı belirtilen tutarı aşınca' },
-  { id: 'news_hike', label: 'Zam Haberi Çıkınca', icon: 'bullhorn-outline', desc: 'Groq AI zam haberi tespit edince' },
+  { id: 'news_hike', label: 'Zam Haberi Çıkınca', icon: 'bullhorn-outline', desc: 'Piyasa haberlerinde zam beklentisi oluşunca' },
 ]
 
 export const defaultAlerts = [

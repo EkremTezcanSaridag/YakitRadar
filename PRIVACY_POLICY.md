@@ -1,10 +1,10 @@
 # Yakıt Radar — Gizlilik Politikası
 
-**Son güncelleme:** 13 Kasım 2026
+**Son güncelleme:** 4 Aralık 2026
 
 ## English summary
 
-Yakıt Radar is a fuel-price companion app. We do not collect names, phone numbers, or payment data. The app stores preferences locally, reads public fuel prices from our backend, and may register an anonymous installation ID plus Expo push token when you enable notifications. Coarse location is used only on your device to suggest a province; we do not send coordinates to our servers, although the operating system's geocoding service may process them on-device to resolve a place name. Google AdMob may process advertising IDs for in-app ads, subject to your consent choices where required (including Google UMP in the EEA/UK). Contact us at ets123main@gmail.com for access or deletion requests.
+Yakıt Radar is a fuel-price companion app. We do not collect names, phone numbers, or payment data. The app stores preferences locally, reads public fuel prices from our backend, and may register an anonymous installation ID plus Expo push token when you enable notifications. Coarse location is processed completely offline on your device against built-in Turkish province coordinates to suggest the nearest province; coordinates never leave your device and are not sent to any server or geocoding service. Google AdMob may process advertising IDs for in-app ads, subject to your consent choices where required (including Google UMP in the EEA/UK, with privacy options accessible in the About screen when applicable). Contact us at ets123main@gmail.com for access or deletion requests.
 
 ---
 
@@ -14,7 +14,7 @@ Hesap oluşturmanız gerekmez; ad, soyad, telefon numarası, e-posta adresi veya
 
 ## 1. Veri sorumlusu ve iletişim
 
-Veri sorumlusu: Yakıt Radar (paket adı: `com.pompametre.app`).
+Veri sorumlusu: Yakıt Radar (paket adı: `com.yakitradar.app`).
 
 Gizlilik talepleri, sorular ve silme istekleri için: **[ets123main@gmail.com](mailto:ets123main@gmail.com)**
 
@@ -38,8 +38,8 @@ Konumla il seçtiğinizde yalnızca **il adı** ve “konumdan seçildi” bilgi
 
 İzin verdiğinizde uygulama, bulunduğunuz ili tahmin etmek için **yalnızca ön planda** yaklaşık konum kullanır (`expo-location`, düşük doğruluk). Arka plan konumu veya hassas (fine) konum izni istenmez.
 
-- Koordinatlar **bizim sunucularımıza gönderilmez** ve kalıcı olarak saklanmaz.
-- İl adına çevirme işlemi cihaz üzerinde yapılır. Bu sırada işletim sisteminin coğrafi kodlama (geocoder) servisi kullanılabilir; Android’de bu servis Google Play Hizmetleri tarafından sağlanır ve koordinatlar cihazdan çıkmadan yerel olarak çözümlenir. Geocoder’a erişilemezse uygulama, il merkezlerine olan mesafeyi cihazda hesaplayarak en yakın ili seçer.
+- Koordinatlar **hiçbir sunucuya veya harici coğrafi kodlama (geocoder) servisine gönderilmez** ve kalıcı olarak saklanmaz.
+- İl adına çevirme işlemi tamamen çevrimdışı olarak cihaz içinde yapılır: uygulama, koordinatı gömülü 81 il merkezi koordinatıyla karşılaştırarak (Haversine mesafe hesabı) en yakın ili seçer.
 - Sonuç olarak yalnızca **il adı** uygulama içinde kullanılır ve yerel tercih olarak saklanır.
 
 ### 2.3 Sunucuya giden veriler (Supabase)
@@ -49,7 +49,7 @@ Uygulama, yapılandırılmış bir Supabase projesine bağlanır:
 | Veri | Amaç | Kimlik |
 |------|------|--------|
 | **Genel fiyat verileri** (`fiyatlar`, `gecmis`, `market_signals` okuma) | Güncel ve geçmiş pompa fiyatları, piyasa sinyali özetleri | Anonim okuma; kişisel profil yok |
-| **Push kaydı** (`register_push_token` RPC) | Bildirim gönderimi ve tercihlerinize uygun filtreleme | `installation_id`, `expo_push_token`, platform (`ios`/`android`), uygulama sürümü, bildirim tercihleri (`city_alerts`, `daily_alerts`, `weekly_summary`, `quiet_hours`), takip edilen iller ve yakıt türleri listeleri, `last_seen_at` / `updated_at` |
+| **Push kaydı** (`register_push_token` RPC) | Bildirim gönderimi ve tercihlerinize uygun filtreleme | `installation_id`, `expo_push_token`, platform (`ios`/`android`), uygulama sürümü, bildirim tercihleri (`city_alerts`, `price_change_alerts`, `daily_alerts`, `weekly_summary`, `quiet_hours`), takip edilen iller ve yakıt türleri listeleri, `last_seen_at` / `updated_at` |
 
 Bildirim izni vermediğinizde veya token alınamadığında push kaydı sunucuya gönderilmez.
 
@@ -62,7 +62,7 @@ Uygulama gelir modelinde **Google AdMob** (Google Mobile Ads SDK) kullanır:
 - **Reklam tanımlayıcısı:** Android’de Reklam Kimliği (GAID) ve ilgili sinyaller Google tarafından reklam sunumu, ölçüm ve dolandırıcılık önleme amacıyla işlenebilir.
 - **Tam ekran (interstitial) reklamlar:** Belirli sekme geçişleri sonrasında gösterilebilir; uygulama açılışında anında reklam gösterilmez.
 - **Geliştirme derlemeleri:** Yalnızca Google’ın resmi test reklam birimleri kullanılır.
-- **Onay (EEA / Birleşik Krallık):** Bu bölgelerde geçerli olduğunda Google **Kullanıcı Mesajlaşma Platformu (UMP)** ile reklam rızası toplanır. **Rıza olmadan reklam başlatılmaz ve reklam yüklenmez.** Kişiselleştirilmiş reklam profili oluşturma seçiminiz, reklam isteklerinde kişiselleştirilmiş / kişiselleştirilmemiş tercih olarak uygulanır.
+- **Onay (EEA / Birleşik Krallık):** Bu bölgelerde geçerli olduğunda Google **Kullanıcı Mesajlaşma Platformu (UMP)** ile reklam rızası toplanır. **Rıza olmadan reklam başlatılmaz ve reklam yüklenmez.** Kişiselleştirilmiş reklam profili oluşturma seçiminiz, reklam isteklerinde kişiselleştirilmiş / kişiselleştirilmemiş tercih olarak uygulanır; gerekli bölgelerde **Hakkında → Reklam ve gizlilik tercihleri** üzerinden seçiminizi dilediğiniz zaman güncelleyebilirsiniz.
 - **Reklam kapalı senaryolar:** Birim kimliği yapılandırılmamışsa veya rıza verilmemişse reklam SDK’sı devre dışı kalır.
 
 Google reklam işleme hakkında: [Google Gizlilik Politikası](https://policies.google.com/privacy).
@@ -74,7 +74,6 @@ Google reklam işleme hakkında: [Google Gizlilik Politikası](https://policies.
 | **Supabase** | Fiyat verisi ve push token kayıtları için barındırılan veritabanı ve edge işlevleri |
 | **Google AdMob** | Uygulama içi reklamlar |
 | **Expo Push / FCM / APNs** | Bildirim iletimi (Expo push tokeni üzerinden) |
-| **Google Play Hizmetleri (cihaz geocoder)** | Yalnızca cihaz üzerinde koordinat → il adı çözümlemesi |
 
 Bu sağlayıcılar kendi gizlilik politikalarına tabidir. Verilerinizi satmayız veya kiralamayız.
 
@@ -114,4 +113,4 @@ Bu sayfa güncellendiğinde “son güncelleme” tarihi değiştirilir. Önemli
 
 ## 10. Uygulama içi politika bağlantısı
 
-Gizlilik politikasının web sürümü, yapılandırıldığında Bildirimler ekranından açılır (`EXPO_PUBLIC_PRIVACY_POLICY_URL`). Yayın URL’si GitHub Pages (`docs/index.html`) veya eşdeğer bir statik hosting üzerinde olabilir.
+Gizlilik politikasının web sürümü, yapılandırıldığında **Bildirimler** ve **Hakkında** ekranlarından açılır (`EXPO_PUBLIC_PRIVACY_POLICY_URL`). Yayın URL’si GitHub Pages (`docs/index.html`) veya eşdeğer bir statik hosting üzerinde olabilir.
