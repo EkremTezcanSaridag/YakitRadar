@@ -6,16 +6,14 @@ Bu dosya Play Console **Data safety** formunu doldurmak için hazırlanmıştır
 
 | Veri türü (Play) | Toplanıyor | Paylaşılıyor | Amaç | Zorunlu | Şifreli aktarım | Silme |
 |------------------|------------|--------------|------|---------|-----------------|-------|
-| **Device or other IDs** — Kurulum kimliği (`installation_id`, uygulama içi üretim) | Evet | Hayır (yalnızca bizim backend) | Bildirim kaydı, cihaz eşleştirme | Hayır (bildirim açıkken) | Evet (TLS) | E-posta ile talep |
-| **Device or other IDs** — Expo push token | Evet | Evet (Expo / FCM / APNs iletimi) | Push bildirimleri | Hayır | Evet | Bildirim kapatma + e-posta talebi |
-| **App activity** — Bildirim tercihleri (iller, yakıt türleri, uyarı bayrakları, sessiz saat) | Evet | Hayır | Bildirim hedefleme | Hayır | Evet | Ayarları kapatma / e-posta |
-| **Advertising ID** (GAID) | Evet (AdMob SDK) | Evet (Google) | Reklam sunumu, ölçüm | Hayır | Evet (Google) | Google / cihaz reklam ayarları + UMP tercihleri |
-| **Approximate location** | Evet (cihazda) | **Hayır** (bizim sunucumuza) | İl seçimi (cihaz üzerinde işleme) | Hayır | N/A (sunucuya gitmez) | Uygulama verisini silme |
-| **App info** — Platform, uygulama sürümü | Evet | Hayır | Push kaydı bakımı | Hayır | Evet | E-posta talebi |
+| **Yaklaşık konum** (`Approximate location`) | Evet | Evet (Google AdMob SDK IP tahmini) | Uygulama işlevselliği, analiz, reklam/pazarlama, sahtekarlık önleme | Evet | Evet (TLS) | Uygulama verisini silme |
+| **Kilitlenme günlükleri ve Teşhis** (`Crash logs`, `Diagnostics`) | Evet | Evet (Google AdMob SDK) | Analiz, sahtekarlık önleme | Evet | Evet (TLS) | — |
+| **Uygulama etkileşimleri** (`App interactions`) | Evet | Evet (Google AdMob SDK + bildirim tercihleri) | Uygulama işlevselliği, analiz, reklam/pazarlama, sahtekarlık önleme | Evet | Evet (TLS) | Ayarları kapatma / e-posta |
+| **Cihaz veya diğer kimlikler** (`Device or other IDs` — GAID, `installation_id`, `expo_push_token`) | Evet | Evet (Google AdMob SDK + Expo / FCM / APNs) | Uygulama işlevselliği, analiz, reklam/pazarlama, sahtekarlık önleme | Evet | Evet (TLS) | E-posta / cihaz reklam ayarları |
 
 **Toplanmayan:** Ad, e-posta, telefon, finansal bilgi, hassas konum (fine), sağlık, kişiler listesi.
 
-> **Konum notu:** Koordinatlar hiçbir sunucuya veya harici coğrafi kodlama (geocoder) servisine gönderilmez (`locationCity.js`). Uygulama, cihaz içindeki 81 il merkezi koordinatıyla çevrimdışı mesafe hesabı (Haversine) yaparak en yakın ili seçer. Play formunda konum için “toplanıyor, paylaşılmıyor, uygulama işlevi” seçin; veri cihazdan çıkmaz.
+> **Konum notu:** Uygulamanın kendi konum kodu (`locationCity.js`) koordinatları hiçbir sunucuya veya harici coğrafi kodlama (geocoder) servisine göndermez; il tespiti cihaz içindeki 81 il merkeziyle çevrimdışı (Haversine) yapılır. Ancak **Google Mobile Ads (AdMob) SDK** reklam sunumu ve sahtekarlık önleme için IP tabanlı yaklaşık konum işlediğinden Play Console Data safety formunda **Yaklaşık konum**, **Kilitlenme günlükleri**, **Teşhis**, **Uygulama etkileşimleri** ve **Cihaz veya diğer kimlikler** kalemlerinin tamamı "Toplanıyor + Paylaşıldı" olarak beyan edilir.
 
 ## AD_ID bildirimi
 
@@ -27,7 +25,7 @@ Bu dosya Play Console **Data safety** formunu doldurmak için hazırlanmıştır
 
 | Alıcı | Veri | Amaç |
 |--------|------|------|
-| Google (AdMob) | Reklam kimliği, reklam etkileşim sinyalleri | Reklam |
+| Google (AdMob) | Reklam kimliği, IP tabanlı yaklaşık konum, reklam etkileşimleri, teşhis/kilitlenme sinyalleri | Reklam, analiz, sahtekarlık önleme |
 | Expo / Google FCM / Apple APNs | Push token, bildirim içeriği | Bildirim iletimi |
 | Supabase (barındırma) | Push kaydı, anonim fiyat okumaları | Altyapı |
 

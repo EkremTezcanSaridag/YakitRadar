@@ -20,10 +20,8 @@ import {
   getNotificationPermissionStatus,
   loadNotificationSettings,
   requestNotificationAccess,
-  requestRemoteTestNotification,
   saveAndSyncNotificationSettings,
   scheduleWeeklySummaryNotification,
-  sendTestNotification,
 } from '../services/notifications'
 import {
   addCustomAlert,
@@ -121,7 +119,6 @@ export default function Bildirimler() {
   const [favoriteCities, setFavoriteCities] = useState([])
   const [loading, setLoading] = useState(true)
   const [permissionBusy, setPermissionBusy] = useState(false)
-  const [testBusy, setTestBusy] = useState(false)
   const [showMarketNote, setShowMarketNote] = useState(true)
   const privacyPolicyUrl = getPrivacyPolicyUrl()
   const cityChips = data.cities.slice(0, 3).map((city) => city.name)
@@ -299,30 +296,6 @@ export default function Bildirimler() {
     }
   }
 
-  async function handleTestNotification() {
-    const allowed = permission.granted || (await ensureNotificationAccess())
-
-    if (!allowed) {
-      return
-    }
-
-    setTestBusy(true)
-
-    try {
-      await requestRemoteTestNotification()
-      toast.info('Backend testi sırada. GitHub Action tamamlanınca push bildirimi gelecek.')
-    } catch (error) {
-      try {
-        await sendTestNotification()
-        toast.info('Test bildirimi gönderildi. Bildirim çubuğunu kontrol et.')
-      } catch (localError) {
-        Alert.alert('Bildirim gönderilemedi', localError?.message ?? error?.message ?? 'Beklenmeyen bir sorun oluştu.')
-      }
-    } finally {
-      setTestBusy(false)
-    }
-  }
-
   async function handleCreateCustomAlert() {
     const selectedFuelMeta = fuelTabs.find((f) => f.key === alertFuelKey) ?? fuelTabs[0]
 
@@ -380,20 +353,6 @@ export default function Bildirimler() {
             ) : null}
           </View>
         </View>
-
-        <Pressable
-          accessibilityRole="button"
-          disabled={testBusy || loading}
-          onPress={handleTestNotification}
-          style={({ pressed }) => [
-            styles.testPushButton,
-            pressed && styles.pressed,
-            (testBusy || loading) && styles.testPushButtonDisabled,
-          ]}
-        >
-          <Ionicons name="paper-plane-outline" size={18} color={colors.accent} />
-          <Text style={styles.testPushButtonText}>{testBusy ? 'Gönderiliyor…' : 'Test bildirimi gönder'}</Text>
-        </Pressable>
 
         {permission.tokenError ? (
           <View style={styles.errorCard}>
@@ -855,27 +814,6 @@ const styles = StyleSheet.create({
     color: colors.accent,
     fontSize: 13,
     fontWeight: '600',
-  },
-  testPushButton: {
-    alignItems: 'center',
-    backgroundColor: colors.bgSoft,
-    borderColor: colors.border,
-    borderRadius: 10,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 8,
-    justifyContent: 'center',
-    marginBottom: 14,
-    minHeight: 46,
-    paddingHorizontal: 16,
-  },
-  testPushButtonDisabled: {
-    opacity: 0.6,
-  },
-  testPushButtonText: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: '700',
   },
   sectionHeading: {
     color: colors.mutedSoft,

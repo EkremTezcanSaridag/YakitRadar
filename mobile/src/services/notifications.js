@@ -267,26 +267,6 @@ export async function requestNotificationAccess(settings = defaultNotificationSe
   }
 }
 
-export async function sendTestNotification() {
-  await setupNotificationChannels()
-
-  return Notifications.scheduleNotificationAsync({
-    content: {
-      body: 'Bildirimler calisiyor. Fiyat degisimlerinde buradan haber verecegiz.',
-      data: {
-        screen: 'alerts',
-      },
-      sound: 'default',
-      title: 'Yakıt Radar test bildirimi',
-    },
-    trigger: {
-      channelId: NOTIFICATION_CHANNEL_ID,
-      seconds: 2,
-      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-    },
-  })
-}
-
 export async function cancelWeeklySummaryNotification() {
   if (Platform.OS === 'web') return
   try {
@@ -340,27 +320,6 @@ export async function scheduleWeeklySummaryNotification(prices = []) {
   } catch (error) {
     console.warn('Haftalık özet bildirimi zamanlanamadı:', error?.message)
   }
-}
-
-export async function requestRemoteTestNotification() {
-  if (!supabase) {
-    throw new Error('Supabase baglantisi yapilandirilmamis.')
-  }
-
-  const installationId = await getInstallationId()
-  const { data, error } = await supabase.functions.invoke('refresh-prices', {
-    body: {
-      installationId,
-      source: 'notification_test',
-      testNotification: true,
-    },
-  })
-
-  if (error) {
-    throw error
-  }
-
-  return data
 }
 
 export async function loadNotificationSettings() {
