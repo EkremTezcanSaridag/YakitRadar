@@ -43,6 +43,17 @@ for (const docPath of ['PRIVACY_POLICY.md', 'docs/index.html', 'docs/data-safety
 
 const privacyPolicy = readText('PRIVACY_POLICY.md')
 assert.match(privacyPolicy, /price_change_alerts/, 'PRIVACY_POLICY.md must document price_change_alerts')
+assert.doesNotMatch(privacyPolicy, /Test bildirimi/, 'PRIVACY_POLICY.md must not mention removed test push button')
+
+const alertsScreen = readText('mobile/src/screens/Bildirimler.js')
+assert.doesNotMatch(alertsScreen, /Test bildirimi gönder/, 'Bildirimler.js must not expose test push button')
+
+const notificationsService = readText('mobile/src/services/notifications.js')
+assert.doesNotMatch(
+  notificationsService,
+  /requestRemoteTestNotification|sendTestNotification/,
+  'notifications.js must not keep unused test push helpers',
+)
 
 const webConsent = await prepareAdsConsent()
 assert.equal(webConsent.canRequestAds, false)

@@ -53,13 +53,13 @@ Uygulama, yapılandırılmış bir Supabase projesine bağlanır:
 
 Bildirim izni vermediğinizde veya token alınamadığında push kaydı sunucuya gönderilmez.
 
-Test bildirimi veya fiyat yenileme isteği gibi işlemlerde yalnızca gerekli teknik alanlar (ör. `installation_id`) edge işlevine iletilebilir; bu çağrılar bildirim veya veri güncelleme amacıyla sınırlıdır.
+Fiyat yenileme isteği veya bildirim kaydı gibi işlemlerde yalnızca gerekli teknik alanlar (ör. `installation_id`) edge işlevine iletilebilir; bu çağrılar bildirim veya veri güncelleme amacıyla sınırlıdır.
 
 ### 2.4 Reklam tanımlayıcısı ve AdMob
 
 Uygulama gelir modelinde **Google AdMob** (Google Mobile Ads SDK) kullanır:
 
-- **Reklam tanımlayıcısı:** Android’de Reklam Kimliği (GAID) ve ilgili sinyaller Google tarafından reklam sunumu, ölçüm ve dolandırıcılık önleme amacıyla işlenebilir.
+- **Reklam tanımlayıcısı ve SDK sinyalleri:** Android’de Reklam Kimliği (GAID), IP tabanlı yaklaşık konum, reklam etkileşimleri ve kilitlenme/teşhis verileri Google tarafından reklam sunumu, ölçüm, analiz ve sahtekarlığı önleme amacıyla işlenebilir.
 - **Tam ekran (interstitial) reklamlar:** Belirli sekme geçişleri sonrasında gösterilebilir; uygulama açılışında anında reklam gösterilmez.
 - **Geliştirme derlemeleri:** Yalnızca Google’ın resmi test reklam birimleri kullanılır.
 - **Onay (EEA / Birleşik Krallık):** Bu bölgelerde geçerli olduğunda Google **Kullanıcı Mesajlaşma Platformu (UMP)** ile reklam rızası toplanır. **Rıza olmadan reklam başlatılmaz ve reklam yüklenmez.** Kişiselleştirilmiş reklam profili oluşturma seçiminiz, reklam isteklerinde kişiselleştirilmiş / kişiselleştirilmemiş tercih olarak uygulanır; gerekli bölgelerde **Hakkında → Reklam ve gizlilik tercihleri** üzerinden seçiminizi dilediğiniz zaman güncelleyebilirsiniz.
