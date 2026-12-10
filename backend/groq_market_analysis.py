@@ -2,8 +2,11 @@
 
 import re
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+ISTANBUL_TZ = timezone(timedelta(hours=3))
+BU_GECE_MORNING_CUTOFF_HOUR = 6
 
 ALLOWED_SIGNAL_FUELS = frozenset({"Benzin", "Motorin", "LPG"})
 FUEL_FIELD_MAP = {
@@ -795,6 +798,63 @@ def is_bu_gece_already_applied(normalized_title: str, published_at: datetime | N
     return published_at.astimezone(now.tzinfo) < most_recent_istanbul_midnight(now)
 
 
+def _to_istanbul_datetime(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=ISTANBUL_TZ)
+    return value.astimezone(ISTANBUL_TZ)
+
+
+def _parse_news_published_at(item: dict[str, Any]) -> datetime | None:
+    parsed = item.get("published_at_parsed")
+    if isinstance(parsed, datetime):
+        return _to_istanbul_datetime(parsed)
+
+    raw = item.get("published_at")
+    if not raw:
+        return None
+
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+    return _to_istanbul_datetime(dt)
+
+
+def resolve_bu_gece_reference_time(
+    fuel: str,
+    news_items: list[dict[str, Any]] | None,
+    fallback: datetime,
+) -> datetime:
+    """Anchor 'bu gece' to the newest matching article time so next-day runs don't roll forward."""
+    if not news_items:
+        return fallback
+
+    fuel_matches: list[datetime] = []
+    all_dates: list[datetime] = []
+
+    for item in news_items:
+        if not isinstance(item, dict):
+            continue
+        published_at = _parse_news_published_at(item)
+        if published_at is None:
+            continue
+
+        all_dates.append(published_at)
+        text = normalize_extraction_text(
+            f"{item.get('normalized_title') or item.get('title') or ''} {item.get('summary') or ''}"
+        )
+        mentioned_fuels = {mentioned for _, mentioned in iter_fuel_mentions(text)}
+        if fuel in mentioned_fuels:
+            fuel_matches.append(published_at)
+
+    if fuel_matches:
+        return max(fuel_matches)
+    if all_dates:
+        return max(all_dates)
+    return fallback
+
+
 def compute_bu_gece_effective_at(
     reference: datetime,
     timing: str | None = None,
@@ -806,13 +866,14 @@ def compute_bu_gece_effective_at(
     if not title_implies_bu_gece(normalized_title) and "bu gece" not in timing_value:
         return None
 
-    local = reference.astimezone(reference.tzinfo)
+    local = _to_istanbul_datetime(reference)
     target_date = local.date()
 
-    if local.hour >= 18:
+    # Daytime & evening news (>= 06:00 TR) mean tonight's upcoming midnight; only 00:00-05:59 targets today's midnight.
+    if local.hour >= BU_GECE_MORNING_CUTOFF_HOUR:
         target_date = local.date() + timedelta(days=1)
 
-    return datetime(target_date.year, target_date.month, target_date.day, tzinfo=local.tzinfo)
+    return datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
 
 
 def enrich_news_item(item: dict[str, Any], now: datetime, normalize_text_fn) -> dict[str, Any]:
@@ -1290,10 +1351,11 @@ def build_mobile_fuel_signals(
     score: int,
     timing: str | None = None,
     reference_time: datetime | None = None,
+    news_items: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     timing_value = timing or DEFAULT_TIMING
     mobile_signals = []
-    reference_time = reference_time or datetime.now()
+    reference_time = reference_time or datetime.now(ISTANBUL_TZ)
 
     for signal in parsed_signals:
         direction = signal.get("direction", "neutral")
@@ -1315,8 +1377,9 @@ def build_mobile_fuel_signals(
             fuel_amount = amount if amount is not None else 0.0
 
         effective_at = None
+        signal_ref = resolve_bu_gece_reference_time(fuel, news_items, reference_time)
         effective_dt = compute_bu_gece_effective_at(
-            reference_time,
+            signal_ref,
             timing=fuel_timing if direction != "neutral" else None,
             normalized_title="",
         )

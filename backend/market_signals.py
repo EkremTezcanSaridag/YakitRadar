@@ -1394,6 +1394,7 @@ def build_market_signal(price_changes=None, previous_price_memory=None):
             score,
             timing=timing,
             reference_time=calculated_at,
+            news_items=news_items,
         )
     else:
         fuel_signals = build_fuel_signals(

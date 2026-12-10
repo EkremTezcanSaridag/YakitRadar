@@ -235,11 +235,23 @@ class TestBuGeceEffectiveAt:
 
         assert effective == datetime(2026, 10, 10, 0, 0, tzinfo=IST)
 
-    def test_morning_reference_same_day_midnight(self):
-        ref = datetime(2026, 10, 9, 9, 0, tzinfo=IST)
+    def test_daytime_morning_reference_targets_tonight_midnight(self):
+        ref = datetime(2026, 12, 10, 11, 27, tzinfo=IST)
         effective = compute_bu_gece_effective_at(ref, timing="bu gece")
 
-        assert effective == datetime(2026, 10, 9, 0, 0, tzinfo=IST)
+        assert effective == datetime(2026, 12, 11, 0, 0, tzinfo=IST)
+
+    def test_pre_dawn_reference_targets_current_day_midnight(self):
+        ref = datetime(2026, 12, 10, 2, 15, tzinfo=IST)
+        effective = compute_bu_gece_effective_at(ref, timing="Bu gece yarısı")
+
+        assert effective == datetime(2026, 12, 10, 0, 0, tzinfo=IST)
+
+    def test_naive_reference_defaults_to_istanbul_tz(self):
+        ref = datetime(2026, 12, 10, 11, 27)
+        effective = compute_bu_gece_effective_at(ref, timing="Bu gece yarısı")
+
+        assert effective == datetime(2026, 12, 11, 0, 0, tzinfo=IST)
 
     def test_build_mobile_signal_includes_effective_at(self):
         parsed = [
@@ -257,6 +269,35 @@ class TestBuGeceEffectiveAt:
 
         assert motorin["expected_amount_tl"] == 6.4
         assert motorin["effective_at"] == datetime(2026, 10, 10, 0, 0, tzinfo=IST).isoformat()
+
+    def test_next_morning_with_yesterday_news_keeps_past_midnight(self):
+        parsed = [
+            {
+                "fuel": "Benzin",
+                "direction": "increase",
+                "expected_amount": 2.1,
+                "expected_amount_tl": 2.1,
+                "timing": "Bu gece yarısı",
+            }
+        ]
+        news_items = [
+            {
+                "title": "Benzine 2,10 TL zam geliyor! Bu gece yarısı geçerli olacak",
+                "published_at_parsed": datetime(2026, 12, 10, 11, 22, tzinfo=IST),
+            }
+        ]
+        next_morning = datetime(2026, 12, 11, 9, 0, tzinfo=IST)
+        mobile = build_mobile_fuel_signals(
+            parsed,
+            "high",
+            90,
+            timing="Bu gece yarısı",
+            reference_time=next_morning,
+            news_items=news_items,
+        )
+        benzin = next(item for item in mobile if item["fuel"] == "Benzin")
+
+        assert benzin["effective_at"] == datetime(2026, 12, 11, 0, 0, tzinfo=IST).isoformat()
 
 
 class TestEnrichBuGeceAging:
