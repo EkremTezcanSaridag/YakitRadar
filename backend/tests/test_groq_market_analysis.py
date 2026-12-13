@@ -6,12 +6,16 @@ import pytest
 
 from groq_market_analysis import (
     NO_CHANGE_SUMMARY,
+    PENDING_TIMING,
     aggregate_news_amount_extractions,
     build_fallback_signal_summary,
     build_mobile_fuel_signals,
     compute_bu_gece_effective_at,
     enrich_news_item,
     extract_price_amounts,
+    format_timing_with_calendar_date,
+    format_turkish_calendar_date,
+    infer_timing_from_news_items,
     is_bu_gece_already_applied,
     parse_expected_amount_tl,
     parse_groq_fuel_signals,
@@ -334,8 +338,122 @@ class TestBuGeceEffectiveAt:
         mobile = build_mobile_fuel_signals(parsed, "high", 90, timing="Bu gece yarısı", reference_time=ref)
         motorin = next(item for item in mobile if item["fuel"] == "Motorin")
 
-        assert motorin["timing"] == "Salı gecesi"
+        assert motorin["timing"] == "15 Aralık Salı gecesi"
         assert motorin["effective_at"] == datetime(2026, 12, 16, 0, 0, tzinfo=IST).isoformat()
+
+
+class TestFullCalendarTimingFormatting:
+    def test_formats_all_relative_timings_to_full_calendar_dates(self):
+        sunday_ref = datetime(2026, 12, 13, 18, 30, tzinfo=IST)
+
+        assert format_turkish_calendar_date(sunday_ref.date()) == "13 Aralık Pazar"
+        assert format_timing_with_calendar_date(sunday_ref, "Bu gece yarısı") == "14 Aralık Pazartesi 00:01"
+        assert format_timing_with_calendar_date(sunday_ref, "Salı gecesi") == "15 Aralık Salı gecesi"
+        assert format_timing_with_calendar_date(sunday_ref, "Yarından itibaren") == "14 Aralık Pazartesi"
+        assert format_timing_with_calendar_date(sunday_ref, "15 Aralık") == "15 Aralık Salı"
+        assert format_timing_with_calendar_date(sunday_ref, "Yakında") == PENDING_TIMING
+        assert format_timing_with_calendar_date(sunday_ref, "Gündemde değişim yok") == "Gündemde değişim yok"
+
+    def test_vague_yakinda_uses_unambiguous_news_weekday_and_skips_seo_dates(self):
+        sunday_ref = datetime(2026, 12, 13, 18, 30, tzinfo=IST)
+        news_items = [
+            {
+                "title": "Motorine 3,5 TL'yi aşan indirim bekleniyor!",
+                "published_at_parsed": datetime(2026, 12, 13, 17, 30, tzinfo=IST),
+                "age_hours": 1.0,
+                "bu_gece_already_applied": False,
+            },
+            {
+                "title": "Akaryakıtta tabela değişiyor motorine indirim geliyor: 12 Aralık 2026 benzin, motorin, LPG litresi ne kadar?",
+                "published_at_parsed": datetime(2026, 12, 13, 14, 30, tzinfo=IST),
+                "age_hours": 4.0,
+                "bu_gece_already_applied": False,
+            },
+            {
+                "title": "Depo dolduracaklar dikkat! Akaryakıtta gözler salı gecesine çevrildi",
+                "published_at_parsed": datetime(2026, 12, 13, 15, 0, tzinfo=IST),
+                "age_hours": 3.5,
+                "bu_gece_already_applied": False,
+            },
+            {
+                "title": "Samsun pazar payı arttı ama indirim var mı?",
+                "published_at_parsed": datetime(2026, 12, 13, 16, 0, tzinfo=IST),
+                "age_hours": 2.5,
+                "bu_gece_already_applied": False,
+            },
+        ]
+        parsed = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount": -3.5,
+                "expected_amount_tl": -3.5,
+                "timing": "Yakında",
+            }
+        ]
+        mobile = build_mobile_fuel_signals(
+            parsed,
+            "high",
+            90,
+            timing="Yakında",
+            reference_time=sunday_ref,
+            news_items=news_items,
+        )
+        motorin = next(item for item in mobile if item["fuel"] == "Motorin")
+
+        assert motorin["timing"] == "15 Aralık Salı gecesi"
+        assert motorin["effective_at"] == datetime(2026, 12, 16, 0, 0, tzinfo=IST).isoformat()
+
+    def test_conflicting_or_missing_news_dates_never_guess_and_use_pending_timing(self):
+        sunday_ref = datetime(2026, 12, 13, 18, 30, tzinfo=IST)
+        conflicting_news = [
+            {
+                "title": "Motorine indirim için salı gecesi bekleniyor",
+                "published_at_parsed": sunday_ref,
+                "bu_gece_already_applied": False,
+            },
+            {
+                "title": "Motorine çarşamba gününden itibaren indirim iddiası",
+                "published_at_parsed": sunday_ref,
+                "bu_gece_already_applied": False,
+            },
+        ]
+        assert infer_timing_from_news_items("Motorin", conflicting_news, sunday_ref) is None
+
+        parsed = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount": -3.5,
+                "expected_amount_tl": -3.5,
+                "timing": "Yakında",
+            }
+        ]
+        mobile = build_mobile_fuel_signals(
+            parsed,
+            "high",
+            90,
+            timing="Yakında",
+            reference_time=sunday_ref,
+            news_items=conflicting_news,
+        )
+        motorin = next(item for item in mobile if item["fuel"] == "Motorin")
+
+        assert motorin["timing"] == PENDING_TIMING
+        assert motorin["effective_at"] is None
+
+    def test_connecting_night_resolves_full_date(self):
+        sunday_ref = datetime(2026, 12, 13, 18, 30, tzinfo=IST)
+        news = [
+            {
+                "title": "Motorine Salı'yı Çarşamba'ya bağlayan gece indirim bekleniyor",
+                "published_at_parsed": sunday_ref,
+                "bu_gece_already_applied": False,
+            }
+        ]
+        inferred = infer_timing_from_news_items("Motorin", news, sunday_ref)
+
+        assert inferred == ("15 Aralık Salı gecesi", datetime(2026, 12, 16, 0, 0, tzinfo=IST))
 
 
 class TestEnrichBuGeceAging:

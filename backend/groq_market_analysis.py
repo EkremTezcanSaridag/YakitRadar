@@ -23,6 +23,21 @@ TURKISH_MONTHS = {
     "aralik": 12,
 }
 
+TURKISH_MONTH_NAMES = {
+    1: "Ocak",
+    2: "Şubat",
+    3: "Mart",
+    4: "Nisan",
+    5: "Mayıs",
+    6: "Haziran",
+    7: "Temmuz",
+    8: "Ağustos",
+    9: "Eylül",
+    10: "Ekim",
+    11: "Kasım",
+    12: "Aralık",
+}
+
 TURKISH_WEEKDAYS = {
     "pazartesi": 0,
     "sali": 1,
@@ -33,11 +48,40 @@ TURKISH_WEEKDAYS = {
     "pazar": 6,
 }
 
+TURKISH_WEEKDAY_NAMES = {
+    0: "Pazartesi",
+    1: "Salı",
+    2: "Çarşamba",
+    3: "Perşembe",
+    4: "Cuma",
+    5: "Cumartesi",
+    6: "Pazar",
+}
+
 RE_TURKISH_MONTH_DATE = re.compile(
     r"\b(?P<day>\d{1,2})\s+(?P<month>ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)\b"
 )
 RE_TURKISH_WEEKDAY = re.compile(
     r"\b(?P<weekday>pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)\b"
+)
+RE_EXPLICIT_CHANGE_DATE = re.compile(
+    r"\b(?P<day>\d{1,2})\s+(?P<month>ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)"
+    r"(?:\s+(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar))?"
+    r"(?:\s*['’]?\s*(?:dan|den|tan|ten|ndan|nden|da|de|ta|te))?"
+    r"\s+(?P<modifier>gece\w*|gunu\w*|itibaren|itibariyl[ae]|gecerli|tarihinden)\b"
+)
+RE_CONNECTING_NIGHT = re.compile(
+    r"\b(?P<weekday>pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)"
+    r"(?:['’]?(?:yi|yu|ye|ya)|(?:\s+gunu\w*))\s+"
+    r"(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)(?:['’]?(?:ye|ya|yi|yu))\s+baglayan\s+gece\w*\b"
+)
+RE_EXPLICIT_WEEKDAY_CHANGE = re.compile(
+    r"\b(?P<weekday>pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)"
+    r"(?:['’]?(?:ye|ya|yi|yu|dan|den|tan|ten|ndan|nden))?"
+    r"\s+(?P<modifier>gece\w*|sabah\w*|aksam\w*|gunu\w*|itibaren|itibariyl[ae]|gecerli)\b"
+)
+RE_EXPLICIT_YARIN_CHANGE = re.compile(
+    r"\byarin(?:['’]?(?:dan|den))?\s+(?P<modifier>gece\w*|itibaren|itibariyl[ae]|gecerli|sabah\w*)\b"
 )
 
 ALLOWED_SIGNAL_FUELS = frozenset({"Benzin", "Motorin", "LPG"})
@@ -47,6 +91,18 @@ FUEL_FIELD_MAP = {
     "LPG": "lpg",
 }
 DEFAULT_TIMING = "Gündemde değişim yok"
+PENDING_TIMING = "Tarih bekleniyor"
+TIMING_MIDNIGHT_DISPLAY = "00:01"
+VAGUE_TIMING_MARKERS = (
+    "yakinda",
+    "belirsiz",
+    "net degil",
+    "belli degil",
+    "tarih bekleniyor",
+    "hafta ici",
+    "onumuzdeki gunlerde",
+)
+TIMING_NEWS_MAX_AGE_HOURS = 18
 DEFAULT_CONFIDENCE = "low"
 NEWS_TITLE_SOURCE_SUFFIX = re.compile(r"\s+[-–—]\s+.+$")
 BU_GECE_KEYWORDS = ("bu gece", "bu gece yarisi", "bu gece yarısı")
@@ -887,28 +943,52 @@ def resolve_bu_gece_reference_time(
     return fallback
 
 
-def compute_timing_effective_at(
+def format_turkish_calendar_date(target_date: Any) -> str:
+    """Format a date/datetime as exact Turkish calendar date with weekday (e.g. '15 Aralık Salı')."""
+    if isinstance(target_date, datetime):
+        target_date = _to_istanbul_datetime(target_date).date()
+    month_name = TURKISH_MONTH_NAMES[target_date.month]
+    weekday_name = TURKISH_WEEKDAY_NAMES[target_date.weekday()]
+    return f"{target_date.day} {month_name} {weekday_name}"
+
+
+def is_vague_timing(timing: str | None) -> bool:
+    """True when timing is missing, neutral, or non-specific (like 'Yakında')."""
+    normalized = normalize_extraction_text(timing or "")
+    if not normalized:
+        return True
+    if normalized == normalize_extraction_text(DEFAULT_TIMING):
+        return True
+    return any(marker in normalized for marker in VAGUE_TIMING_MARKERS)
+
+
+def resolve_timing_and_effective_at(
     reference: datetime,
     timing: str | None = None,
     normalized_title: str = "",
-) -> datetime | None:
-    """Istanbul midnight when an expected pump change ('bu gece', weekday, or date) applies."""
-    raw_timing = normalize_extraction_text(timing or "")
+) -> tuple[str, datetime | None]:
+    """Resolve full calendar display timing (never 'Yakında') and effective Istanbul midnight."""
+    local = _to_istanbul_datetime(reference)
+    raw_input = str(timing or "").strip()
+    raw_timing = normalize_extraction_text(raw_input)
     has_bu_gece = title_implies_bu_gece(normalized_title) or "bu gece" in raw_timing
 
-    if not has_bu_gece and (not raw_timing or "gundemde degisim yok" in raw_timing or "yakinda" in raw_timing):
-        return None
-
-    local = _to_istanbul_datetime(reference)
+    if not has_bu_gece:
+        if "gundemde degisim yok" in raw_timing:
+            return DEFAULT_TIMING, None
+        if not raw_timing or any(marker in raw_timing for marker in VAGUE_TIMING_MARKERS):
+            return PENDING_TIMING, None
 
     if has_bu_gece:
         target_date = local.date()
         # Daytime & evening news (>= 06:00 TR) mean tonight's upcoming midnight; only 00:00-05:59 targets today's midnight.
         if local.hour >= BU_GECE_MORNING_CUTOFF_HOUR:
             target_date = local.date() + timedelta(days=1)
-        return datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
+        effective_dt = datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
+        return f"{format_turkish_calendar_date(target_date)} {TIMING_MIDNIGHT_DISPLAY}", effective_dt
 
     is_night = "gece" in raw_timing
+    has_explicit_midnight = "00:01" in raw_timing or "00.00" in raw_timing or "00:00" in raw_timing
 
     month_match = RE_TURKISH_MONTH_DATE.search(raw_timing)
     if month_match:
@@ -916,29 +996,66 @@ def compute_timing_effective_at(
         month = TURKISH_MONTHS[month_match.group("month")]
         year = local.year + (1 if month == 1 and local.month == 12 else 0)
         try:
-            target_date = datetime(year, month, day, tzinfo=ISTANBUL_TZ).date()
+            event_date = datetime(year, month, day, tzinfo=ISTANBUL_TZ).date()
         except ValueError:
-            target_date = None
-        if target_date is not None:
+            event_date = None
+        if event_date is not None:
+            effective_date = event_date + timedelta(days=1) if is_night else event_date
+            effective_dt = datetime(effective_date.year, effective_date.month, effective_date.day, tzinfo=ISTANBUL_TZ)
+            label = format_turkish_calendar_date(event_date)
             if is_night:
-                target_date += timedelta(days=1)
-            return datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
+                label = f"{label} gecesi"
+            elif has_explicit_midnight:
+                label = f"{label} {TIMING_MIDNIGHT_DISPLAY}"
+            return label, effective_dt
 
     weekday_match = RE_TURKISH_WEEKDAY.search(raw_timing)
     if weekday_match:
         target_wd = TURKISH_WEEKDAYS[weekday_match.group("weekday")]
         days_ahead = (target_wd - local.weekday()) % 7
-        target_date = local.date() + timedelta(days=days_ahead)
+        event_date = local.date() + timedelta(days=days_ahead)
+        effective_date = event_date + timedelta(days=1) if is_night else event_date
+        effective_dt = datetime(effective_date.year, effective_date.month, effective_date.day, tzinfo=ISTANBUL_TZ)
+        label = format_turkish_calendar_date(event_date)
         if is_night:
-            target_date += timedelta(days=1)
-        return datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
+            label = f"{label} gecesi"
+        return label, effective_dt
 
     if "yarin" in raw_timing:
         offset = 2 if (is_night and local.hour >= BU_GECE_MORNING_CUTOFF_HOUR) else 1
-        target_date = local.date() + timedelta(days=offset)
-        return datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
+        effective_date = local.date() + timedelta(days=offset)
+        effective_dt = datetime(effective_date.year, effective_date.month, effective_date.day, tzinfo=ISTANBUL_TZ)
+        event_date = effective_date - timedelta(days=1) if is_night else effective_date
+        label = format_turkish_calendar_date(event_date)
+        if is_night:
+            label = f"{label} gecesi"
+        return label, effective_dt
 
-    return None
+    return raw_input, None
+
+
+def format_timing_with_calendar_date(
+    reference: datetime,
+    timing: str | None = None,
+    normalized_title: str = "",
+) -> str:
+    """Format expected-change timing with exact calendar date (e.g. '15 Aralık Salı gecesi')."""
+    label, _ = resolve_timing_and_effective_at(reference, timing=timing, normalized_title=normalized_title)
+    return label
+
+
+def compute_timing_effective_at(
+    reference: datetime,
+    timing: str | None = None,
+    normalized_title: str = "",
+) -> datetime | None:
+    """Istanbul midnight when an expected pump change ('bu gece', weekday, or date) applies."""
+    _, effective_dt = resolve_timing_and_effective_at(
+        reference,
+        timing=timing,
+        normalized_title=normalized_title,
+    )
+    return effective_dt
 
 
 def compute_bu_gece_effective_at(
@@ -948,6 +1065,119 @@ def compute_bu_gece_effective_at(
 ) -> datetime | None:
     """Backward-compatible wrapper resolving 'bu gece' and explicit day/date midnights."""
     return compute_timing_effective_at(reference, timing=timing, normalized_title=normalized_title)
+
+
+def _extract_candidate_timing_from_text(
+    text: str,
+    item_ref: datetime,
+    now_local: datetime,
+    published_at: datetime | None,
+) -> tuple[str, datetime] | None:
+    normalized = normalize_extraction_text(text)
+    if not normalized:
+        return None
+
+    item_local = _to_istanbul_datetime(item_ref)
+
+    if title_implies_bu_gece(normalized) and not is_bu_gece_already_applied(normalized, published_at, now_local):
+        label, effective_dt = resolve_timing_and_effective_at(item_local, timing="Bu gece yarısı")
+        if effective_dt is not None and effective_dt.date() >= now_local.date():
+            return label, effective_dt
+
+    connecting = RE_CONNECTING_NIGHT.search(normalized)
+    if connecting:
+        phrase = f"{connecting.group('weekday')} gecesi"
+        label, effective_dt = resolve_timing_and_effective_at(item_local, timing=phrase)
+        if effective_dt is not None and effective_dt.date() >= now_local.date():
+            return label, effective_dt
+
+    explicit_date = RE_EXPLICIT_CHANGE_DATE.search(normalized)
+    if explicit_date:
+        day = int(explicit_date.group("day"))
+        month_name = explicit_date.group("month")
+        is_night = "gece" in explicit_date.group("modifier")
+        phrase = f"{day} {month_name} gecesi" if is_night else f"{day} {month_name}"
+        label, effective_dt = resolve_timing_and_effective_at(item_local, timing=phrase)
+        if effective_dt is not None:
+            event_date = effective_dt.date() - timedelta(days=1) if is_night else effective_dt.date()
+            if event_date >= now_local.date() and effective_dt.date() >= now_local.date():
+                return label, effective_dt
+
+    explicit_weekday = RE_EXPLICIT_WEEKDAY_CHANGE.search(normalized)
+    if explicit_weekday:
+        is_night = "gece" in explicit_weekday.group("modifier")
+        phrase = f"{explicit_weekday.group('weekday')} gecesi" if is_night else explicit_weekday.group("weekday")
+        label, effective_dt = resolve_timing_and_effective_at(item_local, timing=phrase)
+        if effective_dt is not None:
+            event_date = effective_dt.date() - timedelta(days=1) if is_night else effective_dt.date()
+            if event_date > item_local.date() or is_night or "itibaren" in normalized or "gecerli" in normalized:
+                if effective_dt.date() >= now_local.date():
+                    return label, effective_dt
+
+    explicit_yarin = RE_EXPLICIT_YARIN_CHANGE.search(normalized)
+    if explicit_yarin:
+        is_night = "gece" in explicit_yarin.group("modifier")
+        phrase = "yarın gece" if is_night else "yarından itibaren"
+        label, effective_dt = resolve_timing_and_effective_at(item_local, timing=phrase)
+        if effective_dt is not None and effective_dt.date() >= now_local.date():
+            return label, effective_dt
+
+    return None
+
+
+def infer_timing_from_news_items(
+    fuel: str,
+    news_items: list[dict[str, Any]] | None,
+    reference_time: datetime,
+) -> tuple[str, datetime] | None:
+    """Infer an unambiguous future calendar timing from relevant news items when Groq omitted one."""
+    if not news_items:
+        return None
+
+    now_local = _to_istanbul_datetime(reference_time)
+    fuel_specific: list[tuple[str, datetime]] = []
+    general_akaryakit: list[tuple[str, datetime]] = []
+
+    for item in news_items:
+        if not isinstance(item, dict) or item.get("bu_gece_already_applied"):
+            continue
+        raw_title = str(item.get("title") or "").strip()
+        if raw_title.endswith("?"):
+            continue
+        age_hours = item.get("age_hours")
+        if age_hours is not None and age_hours > TIMING_NEWS_MAX_AGE_HOURS:
+            continue
+
+        norm_title = normalize_extraction_text(item.get("normalized_title") or raw_title)
+        title_fuels = {mentioned for _, mentioned in iter_fuel_mentions(norm_title)}
+        is_fuel_match = bool(fuel) and fuel in title_fuels
+        is_general_fuel = (not title_fuels or not fuel) and any(
+            keyword in norm_title for keyword in ("akaryakit", "tabela", "pompa", "benzin", "motorin", "mazot", "lpg", "otogaz")
+        )
+        if not is_fuel_match and not is_general_fuel:
+            continue
+
+        published_at = _parse_news_published_at(item)
+        item_ref = published_at or now_local
+        combined = " ".join(
+            str(part)
+            for part in (raw_title, item.get("summary"), item.get("description"), item.get("article_text"))
+            if part
+        )
+        candidate = _extract_candidate_timing_from_text(combined, item_ref, now_local, published_at)
+        if candidate is None:
+            continue
+
+        if is_fuel_match:
+            fuel_specific.append(candidate)
+        else:
+            general_akaryakit.append(candidate)
+
+    chosen_pool = fuel_specific or general_akaryakit
+    unique = list(dict.fromkeys(chosen_pool))
+    if len(unique) == 1:
+        return unique[0]
+    return None
 
 
 def enrich_news_item(item: dict[str, Any], now: datetime, normalize_text_fn) -> dict[str, Any]:
@@ -1429,7 +1659,7 @@ def build_mobile_fuel_signals(
     reference_time: datetime | None = None,
     news_items: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    timing_value = timing or DEFAULT_TIMING
+    timing_value = str(timing or "").strip() or PENDING_TIMING
     mobile_signals = []
     reference_time = reference_time or datetime.now(ISTANBUL_TZ)
 
@@ -1437,28 +1667,36 @@ def build_mobile_fuel_signals(
         direction = signal.get("direction", "neutral")
         fuel = signal.get("fuel", "Yakıt")
         amount = signal.get("expected_amount")
+        signal_ref = resolve_bu_gece_reference_time(fuel, news_items, reference_time)
 
+        effective_at = None
         if direction == "neutral":
             fuel_score = 0
             fuel_confidence = DEFAULT_CONFIDENCE
             fuel_timing = DEFAULT_TIMING
             fuel_amount = 0.0
+            effective_dt = None
         else:
             fuel_score = max(score, 85)
             fuel_confidence = confidence or DEFAULT_CONFIDENCE
-            fuel_timing = (
-                signal.get("timing")
-                or (timing_value if timing_value != DEFAULT_TIMING else "Bu gece yarısı")
-            )
             fuel_amount = amount if amount is not None else 0.0
-
-        effective_at = None
-        signal_ref = resolve_bu_gece_reference_time(fuel, news_items, reference_time)
-        effective_dt = compute_bu_gece_effective_at(
-            signal_ref,
-            timing=fuel_timing if direction != "neutral" else None,
-            normalized_title="",
-        )
+            chosen_candidate = next(
+                (
+                    str(candidate).strip()
+                    for candidate in (signal.get("timing"), timing_value)
+                    if candidate and not is_vague_timing(str(candidate))
+                ),
+                None,
+            )
+            if chosen_candidate:
+                fuel_timing, effective_dt = resolve_timing_and_effective_at(
+                    signal_ref,
+                    timing=chosen_candidate,
+                    normalized_title="",
+                )
+            else:
+                inferred = infer_timing_from_news_items(fuel, news_items, reference_time)
+                fuel_timing, effective_dt = inferred if inferred is not None else (PENDING_TIMING, None)
 
         if effective_dt is not None:
             effective_at = effective_dt.isoformat()
