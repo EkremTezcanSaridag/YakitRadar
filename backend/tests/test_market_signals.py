@@ -582,3 +582,65 @@ class TestNewsTimingLookbackAndRetention:
         assert motorin["timing"] == preserved_label
         assert motorin["effective_at"] == future_effective.isoformat()
         assert signal["analysis"]["ai"]["timing"] == preserved_label
+
+    def test_build_market_signal_rejects_past_seo_dateline_from_groq_and_carries_forward(self, monkeypatch):
+        from datetime import datetime, timedelta, timezone
+        from groq_market_analysis import format_turkish_calendar_date
+        from market_signals import build_market_signal
+
+        ist = timezone(timedelta(hours=3))
+        future_effective = (datetime.now(ist) + timedelta(days=2)).replace(
+            hour=0,
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
+        preserved_label = "15 Aralık Salı gecesi"
+        past_today_label = format_turkish_calendar_date(datetime.now(ist).date())
+
+        monkeypatch.setattr("market_signals.fetch_news_items", lambda: [])
+        monkeypatch.setattr("market_signals.fetch_pump_price_rows", lambda: [])
+        monkeypatch.setattr("market_signals.fetch_gecmis_rows", lambda limit=7: [])
+        monkeypatch.setattr("market_signals.fetch_brent_history", lambda limit=12: [])
+        monkeypatch.setattr("market_signals.fetch_usd_try_history", lambda limit=12: [])
+        monkeypatch.setattr(
+            "market_signals.call_groq_analysis",
+            lambda _payload: {
+                "model": "groq:test-model",
+                "direction": "decrease",
+                "summary": "Motorin ↓ 3,5 TL",
+                "confidence": "medium",
+                "target_fuel": "Motorin",
+                "expected_amount": -3.5,
+                "timing": past_today_label,
+                "fuel_signals": [
+                    {
+                        "fuel": "Motorin",
+                        "direction": "decrease",
+                        "expected_amount_tl": -3.5,
+                        "expected_amount": -3.5,
+                        "reason": "SEO dateline testi",
+                        "timing": past_today_label,
+                    }
+                ],
+            },
+        )
+
+        previous_signal = {
+            "signals": [
+                {
+                    "fuel": "Motorin",
+                    "direction": "decrease",
+                    "expected_amount_tl": -3.5,
+                    "timing": preserved_label,
+                    "effective_at": future_effective.isoformat(),
+                }
+            ]
+        }
+
+        signal = build_market_signal([], previous_signal=previous_signal)
+        motorin = next(item for item in signal["signals"] if item["fuel"] == "Motorin")
+
+        assert motorin["timing"] == preserved_label
+        assert motorin["effective_at"] == future_effective.isoformat()
+        assert signal["analysis"]["ai"]["timing"] == preserved_label
