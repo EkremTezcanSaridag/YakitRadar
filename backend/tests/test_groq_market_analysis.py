@@ -299,6 +299,44 @@ class TestBuGeceEffectiveAt:
 
         assert benzin["effective_at"] == datetime(2026, 12, 11, 0, 0, tzinfo=IST).isoformat()
 
+    def test_weekday_timing_resolves_target_midnight(self):
+        sunday_ref = datetime(2026, 12, 13, 17, 30, tzinfo=IST)
+        # "Salı gecesi" on Sunday 13 Dec -> Tuesday 15 Dec night turning Wednesday 16 Dec 00:00
+        assert compute_bu_gece_effective_at(sunday_ref, timing="Salı gecesi") == datetime(2026, 12, 16, 0, 0, tzinfo=IST)
+        # "15 Aralık Salı" without "gece" -> Tuesday 15 Dec 00:00
+        assert compute_bu_gece_effective_at(sunday_ref, timing="15 Aralık Salı") == datetime(2026, 12, 15, 0, 0, tzinfo=IST)
+        # "Yarından itibaren" -> Monday 14 Dec 00:00
+        assert compute_bu_gece_effective_at(sunday_ref, timing="Yarından itibaren") == datetime(2026, 12, 14, 0, 0, tzinfo=IST)
+
+    def test_per_fuel_timing_preserved_in_parse_and_mobile_signals(self):
+        parsed = parse_groq_fuel_signals(
+            {
+                "signals": [
+                    {
+                        "fuel": "Motorin",
+                        "direction": "decrease",
+                        "expected_amount_tl": 3.5,
+                        "timing": "Salı gecesi",
+                        "reason": "Sektör kaynakları",
+                    }
+                ]
+            },
+            {"Benzin": 76.57, "Motorin": 87.7, "LPG": 47.08},
+            [
+                {
+                    "fuel": "Motorin",
+                    "signed_amount_tl": -3.5,
+                    "source": "Aydın Denge Haber",
+                }
+            ],
+        )
+        ref = datetime(2026, 12, 13, 17, 30, tzinfo=IST)
+        mobile = build_mobile_fuel_signals(parsed, "high", 90, timing="Bu gece yarısı", reference_time=ref)
+        motorin = next(item for item in mobile if item["fuel"] == "Motorin")
+
+        assert motorin["timing"] == "Salı gecesi"
+        assert motorin["effective_at"] == datetime(2026, 12, 16, 0, 0, tzinfo=IST).isoformat()
+
 
 class TestEnrichBuGeceAging:
     def test_bu_gece_before_midnight_not_marked_applied(self):
