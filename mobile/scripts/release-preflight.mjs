@@ -170,7 +170,11 @@ requireEnv('ADMOB_IOS_APP_ID', {
 })
 requireEnv('EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_ANDROID', {
   level: 'warn',
-  hint: 'Yoksa reklamlar kapalı kalır',
+  hint: 'Yoksa geçiş reklamları kapalı kalır',
+})
+requireEnv('EXPO_PUBLIC_ADMOB_BANNER_ID_ANDROID', {
+  level: 'warn',
+  hint: 'Yoksa banner reklam alanı gizli kalır',
 })
 
 // --- Rapor ---

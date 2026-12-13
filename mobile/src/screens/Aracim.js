@@ -226,6 +226,7 @@ export default function Aracim() {
     }
 
     const selectedFuelMeta = fuelTabs.find((f) => f.key === receiptFuelKey) ?? selectedFuel
+    const fallbackFuelPrice = Number(selectedCity?.[receiptFuelKey]) || price
 
     const nextHistory = await addVehicleExpenseRecord({
       city: selectedCity?.city ?? profile.city,
@@ -235,7 +236,7 @@ export default function Aracim() {
       liters: ltr,
       notes: receiptNotes.trim(),
       paymentMethod: receiptPayment,
-      price: computedReceiptPricePerLiter > 0 ? computedReceiptPricePerLiter : price,
+      price: computedReceiptPricePerLiter > 0 ? computedReceiptPricePerLiter : fallbackFuelPrice,
       spentAmount: amt,
       station: receiptStation,
     })

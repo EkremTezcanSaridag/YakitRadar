@@ -47,3 +47,15 @@ export function isPrivacyOptionsAvailable() {
 export async function openAdPrivacyOptions() {
   return false
 }
+
+export function subscribeAdStatus() {
+  return () => {}
+}
+
+export function getBannerConfig() {
+  return {
+    enabled: false,
+    unitId: null,
+    requestNonPersonalizedAdsOnly: true,
+  }
+}

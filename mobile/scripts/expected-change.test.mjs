@@ -35,6 +35,10 @@ assert.equal(
   buildDirectionSubtitle('increase', 'Bu gece yarısı', { pendingPumpReflection: false }),
   'Zam · bu gece',
 )
+assert.equal(
+  buildDirectionSubtitle('increase', '14 Aralık Pazartesi 00:01 (bu gece)', { pendingPumpReflection: false }),
+  'Zam · 14 aralık pazartesi 00:01 (bu gece)',
+)
 
 const afterMidnight = Date.parse('2026-10-10T01:00:00+03:00')
 assert.equal(isAfterBuGeceEffectiveMidnight('2026-10-10T00:00:00+03:00', afterMidnight), true)

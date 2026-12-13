@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { StatusBar } from 'expo-status-bar'
 import { Ionicons } from '@expo/vector-icons'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import CityPickerModal from '../components/CityPickerModal'
 import { colors, layout, radii, spacing, typography } from '../theme'
@@ -13,6 +13,7 @@ export default function LocationOnboarding({ onComplete }) {
   const { data } = useFuelData()
   const [pickerOpen, setPickerOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [locationNotice, setLocationNotice] = useState(null)
 
   async function finishWithCity(cityName, source) {
     await markPrimaryCityConfigured(cityName, source)
@@ -21,20 +22,47 @@ export default function LocationOnboarding({ onComplete }) {
 
   async function handleUseLocation() {
     setBusy(true)
+    setLocationNotice(null)
     try {
       const city = await resolveHomeCityFromDeviceLocation()
       if (city) {
         await finishWithCity(city, 'location')
         return
       }
-    } catch {
-      // permission, timeout, or hardware error → manual picker
+    } catch (error) {
+      if (error?.code === 'permission_denied') {
+        setLocationNotice({
+          canOpenSettings: error.canAskAgain === false,
+          message:
+            error.canAskAgain === false
+              ? 'Konum izni ayarlardan kapalı. Ayarları açabilir veya alttan şehrini kendin seçebilirsin.'
+              : 'Konum izni verilmedi. Tekrar deneyebilir veya alttan şehrini kendin seçebilirsin.',
+        })
+        setBusy(false)
+        return
+      }
+
+      if (error?.code === 'location_disabled') {
+        setLocationNotice({
+          canOpenSettings: false,
+          message:
+            'Cihazının konum servisi kapalı görünüyor. Konumu açıp tekrar deneyebilir veya şehrini listeden seçebilirsin.',
+        })
+        setBusy(false)
+        return
+      }
+
+      setLocationNotice({
+        canOpenSettings: false,
+        message: 'Konum bilgisi şu an alınamadı. Şehrini listeden seçerek devam edebilirsin.',
+      })
     }
     setBusy(false)
     setPickerOpen(true)
   }
 
   function handleManual() {
+    setLocationNotice(null)
     setPickerOpen(true)
   }
 
@@ -54,6 +82,21 @@ export default function LocationOnboarding({ onComplete }) {
         <Text allowFontScaling style={styles.subtitle}>
           Konum yalnızca cihazında kullanılır; sunucuya gönderilmez.
         </Text>
+
+        {locationNotice ? (
+          <View style={styles.noticeCard}>
+            <Text allowFontScaling style={styles.noticeText}>{locationNotice.message}</Text>
+            {locationNotice.canOpenSettings ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => Linking.openSettings().catch(() => {})}
+                style={({ pressed }) => [styles.noticeActionBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.noticeActionText}>Ayarları aç</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
 
         <Pressable
           accessibilityRole="button"
@@ -129,6 +172,29 @@ const styles = StyleSheet.create({
     fontSize: typography.body,
     lineHeight: 22,
     marginBottom: spacing.section,
+  },
+  noticeCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: spacing.xs,
+  },
+  noticeText: {
+    color: colors.muted,
+    fontSize: typography.caption,
+    lineHeight: 19,
+  },
+  noticeActionBtn: {
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+  },
+  noticeActionText: {
+    color: colors.accent,
+    fontSize: typography.caption,
+    fontWeight: '600',
   },
   primaryBtn: {
     backgroundColor: colors.accent,

@@ -1,34 +1,15 @@
 import * as Location from 'expo-location'
 import { provinceCenters } from './provinceCenters'
-import { provinceNames } from './fuelData'
 
-const LOCATION_TIMEOUT_MS = 8000
+const LOCATION_TIMEOUT_MS = 10000
+const LAST_KNOWN_MAX_AGE_MS = 6 * 60 * 60 * 1000
+const LAST_KNOWN_REQUIRED_ACCURACY_M = 25000
 
-function normalizeProvinceKey(value) {
-  return String(value ?? '')
-    .toLocaleLowerCase('tr-TR')
-    .replace(/[çÇ]/g, 'c')
-    .replace(/[ğĞ]/g, 'g')
-    .replace(/[ıIİi]/g, 'i')
-    .replace(/[öÖ]/g, 'o')
-    .replace(/[şŞ]/g, 's')
-    .replace(/[üÜ]/g, 'u')
-    .replace(/\s+/g, '')
-    .trim()
-}
-
-const provinceByKey = new Map(provinceNames.map((name) => [normalizeProvinceKey(name), name]))
-
-function matchProvinceName(candidate) {
-  if (!candidate) return null
-  const key = normalizeProvinceKey(candidate)
-  if (provinceByKey.has(key)) return provinceByKey.get(key)
-  for (const [normalized, name] of provinceByKey.entries()) {
-    if (key.includes(normalized) || normalized.includes(key)) {
-      return name
-    }
-  }
-  return null
+function createLocationError(code, extra = {}) {
+  const error = new Error(code)
+  error.code = code
+  Object.assign(error, extra)
+  return error
 }
 
 function toRadians(degrees) {
@@ -61,51 +42,60 @@ export function nearestProvinceByCoordinates(latitude, longitude) {
   return nearest
 }
 
-function matchGeocodeResults(results) {
-  for (const result of results ?? []) {
-    const fields = [
-      result.city,
-      result.subregion,
-      result.region,
-      result.district,
-      result.name,
-      result.street,
-    ]
-    for (const field of fields) {
-      const matched = matchProvinceName(field)
-      if (matched) return matched
-    }
-  }
-  return null
-}
-
 async function getCurrentCoordinates() {
   const permission = await Location.requestForegroundPermissionsAsync()
   if (permission.status !== 'granted') {
-    throw new Error('permission_denied')
+    throw createLocationError('permission_denied', {
+      canAskAgain: permission.canAskAgain !== false,
+    })
   }
 
-  const positionPromise = Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.Low,
-  })
+  const servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true)
+  if (!servicesEnabled) {
+    throw createLocationError('location_disabled')
+  }
 
+  const recentLastKnown = await Location.getLastKnownPositionAsync({
+    maxAge: LAST_KNOWN_MAX_AGE_MS,
+    requiredAccuracy: LAST_KNOWN_REQUIRED_ACCURACY_M,
+  }).catch(() => null)
+
+  if (recentLastKnown?.coords) {
+    return {
+      latitude: recentLastKnown.coords.latitude,
+      longitude: recentLastKnown.coords.longitude,
+    }
+  }
+
+  let timeoutId
   const timeoutPromise = new Promise((_, reject) => {
-    setTimeout(() => reject(new Error('timeout')), LOCATION_TIMEOUT_MS)
+    timeoutId = setTimeout(() => reject(createLocationError('timeout')), LOCATION_TIMEOUT_MS)
   })
 
-  const position = await Promise.race([positionPromise, timeoutPromise])
-  return {
-    latitude: position.coords.latitude,
-    longitude: position.coords.longitude,
-  }
-}
-
-async function reverseGeocodeProvince(latitude, longitude) {
   try {
-    const results = await Location.reverseGeocodeAsync({ latitude, longitude })
-    return matchGeocodeResults(results)
-  } catch {
-    return null
+    const position = await Promise.race([
+      Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Low,
+      }),
+      timeoutPromise,
+    ])
+    return {
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+    }
+  } catch (error) {
+    const fallbackLastKnown = await Location.getLastKnownPositionAsync().catch(() => null)
+    if (fallbackLastKnown?.coords) {
+      return {
+        latitude: fallbackLastKnown.coords.latitude,
+        longitude: fallbackLastKnown.coords.longitude,
+      }
+    }
+    throw error
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId)
+    }
   }
 }
 

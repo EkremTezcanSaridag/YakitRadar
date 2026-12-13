@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigation } from '@react-navigation/native'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -117,57 +117,85 @@ export default function Bildirimler() {
     tokenError: null,
   })
   const [favoriteCities, setFavoriteCities] = useState([])
+  const [favoritesLoaded, setFavoritesLoaded] = useState(false)
   const [loading, setLoading] = useState(true)
   const [permissionBusy, setPermissionBusy] = useState(false)
   const [showMarketNote, setShowMarketNote] = useState(true)
   const privacyPolicyUrl = getPrivacyPolicyUrl()
-  const cityChips = data.cities.slice(0, 3).map((city) => city.name)
   const registrationMeta = useMemo(
     () => ({
-      trackedCities: favoriteCities.length ? favoriteCities : cityChips,
+      trackedCities: favoriteCities,
       trackedFuels: fuelChips,
     }),
-    [cityChips.join('|'), favoriteCities.join('|')],
+    [favoriteCities.join('|')],
   )
   const permissionCopy = getPermissionCopy(permission)
 
+  useFocusEffect(
+    useCallback(() => {
+      let active = true
+      loadFavoriteCities()
+        .then((cities) => {
+          if (active) {
+            setFavoriteCities(cities)
+            setFavoritesLoaded(true)
+          }
+        })
+        .catch((error) => {
+          logError('notifications.loadFavorites', error)
+          if (active) {
+            setFavoritesLoaded(true)
+          }
+        })
+      loadShowMarketNote()
+        .then((enabled) => {
+          if (active) {
+            setShowMarketNote(enabled)
+          }
+        })
+        .catch((error) => logError('notifications.loadMarketNote', error))
+      return () => {
+        active = false
+      }
+    }, []),
+  )
+
   useEffect(() => {
+    loadCustomAlerts()
+      .then((alerts) => setCustomAlerts(alerts))
+      .catch((error) => logError('notifications.loadCustomAlerts', error))
+  }, [])
+
+  useEffect(() => {
+    if (!favoritesLoaded) {
+      return undefined
+    }
+
     let isMounted = true
 
-    loadNotificationSettings().then(async (storedSettings) => {
-      const currentPermission = await getNotificationPermissionStatus(storedSettings, registrationMeta)
+    loadNotificationSettings()
+      .then(async (storedSettings) => {
+        const currentPermission = await getNotificationPermissionStatus(storedSettings, registrationMeta)
 
-      if (!isMounted) {
-        return
-      }
+        if (!isMounted) {
+          return
+        }
 
-      setSettings(storedSettings)
-      setPermission(currentPermission)
-      setLoading(false)
-    })
-
-    loadCustomAlerts().then((alerts) => {
-      if (isMounted) {
-        setCustomAlerts(alerts)
-      }
-    })
-
-    loadShowMarketNote().then((enabled) => {
-      if (isMounted) {
-        setShowMarketNote(enabled)
-      }
-    })
-
-    loadFavoriteCities().then((cities) => {
-      if (isMounted) {
-        setFavoriteCities(cities)
-      }
-    })
+        setSettings(storedSettings)
+        setPermission(currentPermission)
+        setLoading(false)
+      })
+      .catch((error) => {
+        logError('notifications.loadSettings', error)
+        if (isMounted) {
+          setLoading(false)
+        }
+      })
 
     return () => {
       isMounted = false
     }
-  }, [registrationMeta])
+  }, [favoritesLoaded, registrationMeta])
 
   const notificationRows = useMemo(
     () => [
@@ -297,6 +325,19 @@ export default function Bildirimler() {
   }
 
   async function handleCreateCustomAlert() {
+    if (alertCondition !== 'news_hike') {
+      const parsedTarget = Number.parseFloat(String(alertTargetValue ?? '').trim().replace(',', '.'))
+      if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
+        Alert.alert('Geçersiz eşik', 'Lütfen 0’dan büyük geçerli bir TL tutarı girin.')
+        return
+      }
+    }
+
+    const allowed = await ensureNotificationAccess()
+    if (!allowed) {
+      return
+    }
+
     const selectedFuelMeta = fuelTabs.find((f) => f.key === alertFuelKey) ?? fuelTabs[0]
 
     const updatedAlerts = await addCustomAlert({
@@ -313,6 +354,13 @@ export default function Bildirimler() {
   }
 
   async function handleToggleAlert(id) {
+    const target = customAlerts.find((item) => item.id === id)
+    if (target && !target.isEnabled) {
+      const allowed = await ensureNotificationAccess()
+      if (!allowed) {
+        return
+      }
+    }
     const updated = await toggleCustomAlert(id)
     setCustomAlerts(updated)
   }
@@ -441,10 +489,26 @@ export default function Bildirimler() {
 
         <Text style={styles.sectionHeading}>Görünüm ve uyarılar</Text>
         <View style={styles.panel}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => navigation.navigate('Ana Sayfa')}
+            style={({ pressed }) => [styles.row, styles.rowFirst, styles.linkRow, pressed && styles.pressed]}
+          >
+            <View style={styles.rowIcon}>
+              <Ionicons name="location-outline" size={18} color={colors.accent} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>Takip edilen iller</Text>
+              <Text style={styles.rowDesc}>
+                {favoriteCities.length ? favoriteCities.join(', ') : 'Ana sayfadan şehir ekleyebilirsin'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.mutedSoft} />
+          </Pressable>
+
           <NotificationSettingsRow
             description="Ana sayfada beklenen pompa değişim kutularını gösterir."
             icon={<Ionicons name="pulse-outline" size={18} color={colors.muted} />}
-            isFirst
             onValueChange={async (value) => {
               setShowMarketNote(value)
               await saveShowMarketNote(value)
@@ -502,7 +566,7 @@ export default function Bildirimler() {
           <View style={styles.panel}>
             <Pressable
               accessibilityRole="link"
-              onPress={() => Linking.openURL(privacyPolicyUrl)}
+              onPress={() => Linking.openURL(privacyPolicyUrl).catch(() => {})}
               style={({ pressed }) => [styles.row, styles.rowFirst, styles.linkRow, pressed && styles.pressed]}
             >
               <View style={styles.rowIcon}>

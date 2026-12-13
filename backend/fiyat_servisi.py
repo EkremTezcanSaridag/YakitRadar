@@ -50,7 +50,7 @@ load_dotenv()
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_KEY")
-NOTIFICATION_MIN_CHANGE = float(os.getenv("NOTIFICATION_MIN_CHANGE", "0.01"))
+NOTIFICATION_MIN_CHANGE = float(os.getenv("NOTIFICATION_MIN_CHANGE", "0.25"))
 MAX_REASONABLE_PRICE_CHANGE = float(os.getenv("MAX_REASONABLE_PRICE_CHANGE", "8.0"))
 MAX_REASONABLE_LPG_CHANGE = float(os.getenv("MAX_REASONABLE_LPG_CHANGE", "12.0"))
 EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
@@ -673,11 +673,14 @@ def bildirim_mesaji_olustur(token_kayit, degisim, realizasyon=None):
         expected = realizasyon.get("expected_amount")
         beklenti_metni = f" · Beklenen {expected:.2f} TL" if expected is not None else ""
 
+        city_prefix = f"{degisim['city']} · " if degisim.get("city") else ""
+
         return {
             "to": token_kayit["expo_push_token"],
             "sound": "default",
+            "channelId": "fuel-alerts",
             "title": f"Beklenen {degisim['fuel']} {_realized_hareket(realizasyon)} gerçekleşti",
-            "body": f"{_realized_fiyat_metni(degisim)}{beklenti_metni}",
+            "body": f"{city_prefix}{_realized_fiyat_metni(degisim)}{beklenti_metni}",
             "data": {
                 "city": degisim["city"],
                 "fuel": degisim["fuel"],
@@ -697,6 +700,7 @@ def bildirim_mesaji_olustur(token_kayit, degisim, realizasyon=None):
         return {
             "to": token_kayit["expo_push_token"],
             "sound": "default",
+            "channelId": "fuel-alerts",
             "title": f"Beklenen {degisim['fuel']} {hareket}",
             "body": (
                 f"Piyasa analizi: yaklasik {amount:.2f} TL/litre {hareket} beklentisi ({timing})."
@@ -711,6 +715,7 @@ def bildirim_mesaji_olustur(token_kayit, degisim, realizasyon=None):
         return {
             "to": token_kayit["expo_push_token"],
             "sound": "default",
+            "channelId": "fuel-alerts",
             "title": f"{degisim['fuel']} icin gunluk {hareket} sinyali",
             "body": (
                 f"{degisim['city']} {degisim['fuel']} tarafinda bugun "
@@ -739,6 +744,7 @@ def bildirim_mesaji_olustur(token_kayit, degisim, realizasyon=None):
     return {
         "to": token_kayit["expo_push_token"],
         "sound": "default",
+        "channelId": "fuel-alerts",
         "title": f"{degisim['city']} · {degisim['fuel']} {'zammı' if degisim['diff'] > 0 else 'indirimi'}",
         "body": f"{fiyat_metni} ({degisim['diff']:+.2f} TL{yuzde_metni})",
         "data": {
@@ -805,6 +811,7 @@ def fiyat_degisim_mesaji_olustur(token_kayit, degisimler, realizasyonlar=None):
     return {
         "to": token_kayit["expo_push_token"],
         "sound": "default",
+        "channelId": "fuel-alerts",
         "title": f"{len(degisimler)} fiyat değişikliği · {', '.join(baslik_parcalari)}",
         "body": "\n".join(satirlar + notlar),
         "data": {
@@ -1157,7 +1164,7 @@ def beklenen_degisim_gerceklesti_mi(degisimler):
     if not degisimler:
         return []
 
-    return find_realized_expectations(degisimler, son_beklenen_sinyalleri_oku())
+    return find_realized_expectations(degisimler, son_beklenen_sinyalleri_oku(), min_city_count=5)
 
 
 def beklenen_degisim_degisimi_olustur(signal_entry, signal_date):
@@ -1450,6 +1457,8 @@ def fiyat_bildirimleri_gonder(degisimler, price_memory=None, gerceklesenler=None
 
     if not mesajlar:
         print("Bildirim kosullarina uyan cihaz yok")
+        if bekleyen_dedupe_keys and skipped_quiet_count == 0:
+            bekleyen_fiyat_degisimlerini_gonderildi_isaretle(bekleyen_dedupe_keys)
         bildirim_log_kaydet(
             0,
             len(degisimler),

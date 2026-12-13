@@ -14,6 +14,7 @@ from notification_rules import expected_amount_tl, normalize_fuel_key
 
 DEFAULT_REALIZED_TOLERANCE_TL = 0.75
 DEFAULT_REALIZED_TOLERANCE_RATIO = 0.35
+DEFAULT_MIN_REALIZED_CHANGE_TL = 0.25
 DEFAULT_EXPECTATION_LOOKBACK_DAYS = 3
 
 IGNORED_CHANGE_SOURCES = frozenset({"expected_change", "price_memory"})
@@ -93,13 +94,15 @@ def find_realized_expectations(
     *,
     tolerance_tl: float = DEFAULT_REALIZED_TOLERANCE_TL,
     tolerance_ratio: float = DEFAULT_REALIZED_TOLERANCE_RATIO,
+    min_city_count: int = 1,
+    min_actual_amount: float = DEFAULT_MIN_REALIZED_CHANGE_TL,
     max_matches: int | None = None,
 ) -> list[dict[str, Any]]:
     """Gerçekleşen değişimlerle en güncel beklentileri eşleştirir.
 
     ``expected_signals`` yeni tarihten eskiye sıralı olmalıdır; aynı yakıt için
-    ilk (en güncel) beklenti değerlendirilir. Yön ve tutar toleransı tutmuyorsa
-    eşleşme üretilmez.
+    ilk (en güncel) beklenti değerlendirilir. Yön, minimum il sayısı ve tutar
+    toleransı tutmuyorsa eşleşme üretilmez.
     """
     actual = actual_change_by_fuel(changes)
     if not actual:
@@ -126,6 +129,12 @@ def find_realized_expectations(
 
         actual_entry = actual.get(fuel_key)
         if actual_entry is None or actual_entry["direction"] != expected_direction:
+            continue
+
+        if actual_entry["city_count"] < max(1, min_city_count):
+            continue
+
+        if actual_entry["actual_amount"] < float(min_actual_amount):
             continue
 
         expected_abs = abs(float(expected))

@@ -1,7 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as Notifications from 'expo-notifications'
 import { Platform } from 'react-native'
-import { setupNotificationChannels } from './notifications'
+import {
+  loadNotificationSettings,
+  NOTIFICATION_CHANNEL_ID,
+  setupNotificationChannels,
+} from './notifications'
+import { logError } from '../utils/logger'
 
 const storageKey = '@yakit-radar/custom-price-alerts'
 const LAST_NOTIFIED_KEY = '@yakit-radar/last-notified-alerts'
@@ -141,6 +146,12 @@ export async function checkAndTriggerCustomAlerts(prices, marketSignal) {
   if (!Array.isArray(prices) || prices.length === 0) return []
 
   try {
+    const notificationSettings = await loadNotificationSettings().catch(() => null)
+    const currentHour = new Date().getHours()
+    if (notificationSettings?.quietHours && (currentHour >= 22 || currentHour < 8)) {
+      return []
+    }
+
     const alerts = await loadCustomAlerts()
     const triggered = evaluateCustomAlerts(alerts, prices, marketSignal)
     if (!triggered.length) return []
@@ -171,7 +182,7 @@ export async function checkAndTriggerCustomAlerts(prices, marketSignal) {
             },
             sound: 'default',
           },
-          trigger: null, // Anında yerel bildirim
+          trigger: { channelId: NOTIFICATION_CHANNEL_ID },
         })
 
         lastNotifiedMap[alertId] = now
@@ -185,7 +196,7 @@ export async function checkAndTriggerCustomAlerts(prices, marketSignal) {
 
     return newlyNotified
   } catch (error) {
-    console.warn('Özel fiyat alarmları tetiklenemedi:', error?.message)
+    logError('customAlerts.check', error)
     return []
   }
 }

@@ -89,8 +89,14 @@ function buildPluginsWithAds(
     iosAppId: envIds.iosAppId,
     isProductionBuild,
     isReleaseBuild,
-    hasAndroidInterstitial: Boolean(env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_ANDROID?.trim()),
-    hasIosInterstitial: Boolean(env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_IOS?.trim()),
+    hasAndroidInterstitial: Boolean(
+      env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_ANDROID?.trim()
+      || env.EXPO_PUBLIC_ADMOB_BANNER_ID_ANDROID?.trim(),
+    ),
+    hasIosInterstitial: Boolean(
+      env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_IOS?.trim()
+      || env.EXPO_PUBLIC_ADMOB_BANNER_ID_IOS?.trim(),
+    ),
     platform,
   })
 

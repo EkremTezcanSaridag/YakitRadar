@@ -8,7 +8,7 @@ import { supabase } from '../supabase'
 
 const INSTALLATION_ID_KEY = '@pompametre/installation-id'
 const NOTIFICATION_SETTINGS_KEY = '@pompametre/notification-settings'
-const NOTIFICATION_CHANNEL_ID = 'fuel-alerts'
+export const NOTIFICATION_CHANNEL_ID = 'fuel-alerts'
 
 export const defaultNotificationSettings = {
   cityAlerts: true,
@@ -48,10 +48,10 @@ export async function setupNotificationChannels() {
   }
 
   await Notifications.setNotificationChannelAsync(NOTIFICATION_CHANNEL_ID, {
-    description: 'Akaryakit fiyat degisimleri ve ozetleri',
+    description: 'Akaryakıt fiyat değişimleri ve özetleri',
     importance: Notifications.AndroidImportance.HIGH,
     lightColor: colors.notificationLed,
-    name: 'Yakıt Radar fiyat uyarilari',
+    name: 'Yakıt Radar fiyat uyarıları',
     vibrationPattern: [0, 250, 250, 250],
   })
 }

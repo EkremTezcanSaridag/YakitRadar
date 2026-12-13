@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { useFocusEffect } from '@react-navigation/native'
 import { StatusBar } from 'expo-status-bar'
 import { Ionicons } from '@expo/vector-icons'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -40,9 +41,21 @@ export default function Iller() {
   const selectedFuelKey = selectedFuel.key
   const selectedFuelTitle = selectedFuel.title
 
-  useEffect(() => {
-    loadFavoriteCities().then(setFavoriteCities)
-  }, [])
+  useFocusEffect(
+    useCallback(() => {
+      let active = true
+      loadFavoriteCities()
+        .then((cities) => {
+          if (active) {
+            setFavoriteCities(cities)
+          }
+        })
+        .catch(() => {})
+      return () => {
+        active = false
+      }
+    }, []),
+  )
 
   async function handleToggleFavorite(cityName) {
     const wasFavorite = favoriteCities.includes(cityName)

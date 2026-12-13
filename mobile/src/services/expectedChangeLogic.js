@@ -62,6 +62,11 @@ export function formatTimingSuffix(timing) {
   const raw = String(timing).trim()
   const lower = raw.toLocaleLowerCase('tr-TR')
 
+  // Takvim günü içeren metinleri (ör. "14 aralık pazartesi 00:01") koru; yalnızca sade ifadeleri kısalt.
+  if (/\d/.test(lower)) {
+    return lower
+  }
+
   if (lower.includes('bu gece')) {
     return 'bu gece'
   }

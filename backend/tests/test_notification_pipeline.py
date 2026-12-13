@@ -188,3 +188,24 @@ class TestQuietHoursQueue:
         assert len(pipeline.pending) == 1
         assert pipeline.logs[-1]["status"] == "error"
         assert pipeline.logs[-1]["reason"] == "expo_api_error"
+
+    def test_pending_no_matching_devices_marks_queue_when_not_quiet(self, monkeypatch):
+        pipeline = _Pipeline(monkeypatch)
+        pipeline.set_quiet(monkeypatch, False)
+        change = _lpg_change()
+        change["city"] = "Van"
+        key = price_change_dedupe_key(change, "2026-11-13")
+        pipeline.pending = [
+            {"dedupe_key": key, "change_payload": change, "detected_at": "2026-11-13T09:00:00+03:00"}
+        ]
+        monkeypatch.setattr(
+            fiyat_servisi,
+            "push_tokenlarini_oku",
+            lambda: [dict(TOKEN, tracked_cities=["İstanbul"])],
+        )
+
+        fiyat_bildirimleri_gonder([])
+
+        assert pipeline.sent == []
+        assert pipeline.marked == [key]
+        assert pipeline.logs[-1]["reason"] == "no_matching_devices"

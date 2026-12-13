@@ -93,8 +93,13 @@ const bildirimlerSource = readSource('../src/screens/Bildirimler.js')
 
 assert.match(
   bildirimlerSource,
-  /trackedCities: favoriteCities\.length \? favoriteCities : cityChips/,
-  'notification settings sync must keep the user favorite cities as tracked cities',
+  /trackedCities:\s*favoriteCities/,
+  'notification settings sync must keep only the user favorite cities as tracked cities',
+)
+assert.doesNotMatch(
+  bildirimlerSource,
+  /cityChips/,
+  'Bildirimler must not fall back to cheapest cities as tracked push cities',
 )
 
 const uiPreferencesSource = readSource('../src/services/uiPreferences.js')
