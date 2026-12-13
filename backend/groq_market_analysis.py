@@ -1719,3 +1719,96 @@ def build_mobile_fuel_signals(
         )
 
     return mobile_signals
+
+
+def _parse_iso_datetime(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return _to_istanbul_datetime(value)
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=ISTANBUL_TZ)
+    return _to_istanbul_datetime(parsed)
+
+
+def _signal_amount_abs(signal: dict[str, Any]) -> float | None:
+    raw = signal.get("expected_amount_tl")
+    if raw is None:
+        raw = signal.get("expected_amount")
+    if raw is None:
+        return None
+    try:
+        parsed = abs(float(raw))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
+
+
+def _signals_match_for_timing_retention(
+    current: dict[str, Any],
+    previous: dict[str, Any],
+) -> bool:
+    if not isinstance(current, dict) or not isinstance(previous, dict):
+        return False
+    if current.get("fuel") != previous.get("fuel"):
+        return False
+
+    direction = current.get("direction")
+    if direction not in {"increase", "decrease"} or direction != previous.get("direction"):
+        return False
+
+    cur_amt = _signal_amount_abs(current)
+    prev_amt = _signal_amount_abs(previous)
+    if cur_amt is not None and prev_amt is not None:
+        tolerance = max(0.5, 0.35 * max(cur_amt, prev_amt))
+        return abs(cur_amt - prev_amt) <= tolerance
+    return True
+
+
+def carry_forward_unresolved_timing(
+    fuel_signals: list[dict[str, Any]],
+    previous_signals: list[dict[str, Any]] | None,
+    reference_time: datetime,
+) -> list[dict[str, Any]]:
+    """Retain an unexpired prior explicit timing when a repeat run only got vague/pending timing."""
+    if not fuel_signals or not previous_signals:
+        return fuel_signals
+
+    now_local = _to_istanbul_datetime(reference_time)
+    prev_by_fuel = {
+        entry.get("fuel"): entry
+        for entry in previous_signals
+        if isinstance(entry, dict) and entry.get("fuel")
+    }
+
+    updated: list[dict[str, Any]] = []
+    for signal in fuel_signals:
+        copy = dict(signal)
+        current_timing = copy.get("timing")
+        current_effective_at = copy.get("effective_at")
+
+        if (
+            copy.get("direction") in {"increase", "decrease"}
+            and is_vague_timing(current_timing)
+            and current_effective_at is None
+        ):
+            previous = prev_by_fuel.get(copy.get("fuel"))
+            if previous and _signals_match_for_timing_retention(copy, previous):
+                prev_timing = str(previous.get("timing") or "").strip()
+                prev_effective_dt = _parse_iso_datetime(previous.get("effective_at"))
+                if (
+                    prev_timing
+                    and not is_vague_timing(prev_timing)
+                    and prev_effective_dt is not None
+                    and prev_effective_dt > now_local
+                ):
+                    copy["timing"] = prev_timing
+                    copy["effective_at"] = prev_effective_dt.isoformat()
+
+        updated.append(copy)
+
+    return updated

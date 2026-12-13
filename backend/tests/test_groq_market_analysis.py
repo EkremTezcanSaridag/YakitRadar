@@ -10,6 +10,7 @@ from groq_market_analysis import (
     aggregate_news_amount_extractions,
     build_fallback_signal_summary,
     build_mobile_fuel_signals,
+    carry_forward_unresolved_timing,
     compute_bu_gece_effective_at,
     enrich_news_item,
     extract_price_amounts,
@@ -474,3 +475,155 @@ class TestEnrichBuGeceAging:
         title = "Bu gece motorine zam"
 
         assert is_bu_gece_already_applied(normalize_text(title), published, now) is True
+
+
+class TestCarryForwardUnresolvedTiming:
+    def test_retains_unexpired_explicit_timing_when_current_is_pending(self):
+        ref = datetime(2026, 12, 13, 21, 40, tzinfo=IST)
+        effective_iso = datetime(2026, 12, 16, 0, 0, tzinfo=IST).isoformat()
+        current = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount_tl": -3.5,
+                "timing": PENDING_TIMING,
+                "effective_at": None,
+            }
+        ]
+        previous = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount_tl": -3.5,
+                "timing": "15 Aralık Salı gecesi",
+                "effective_at": effective_iso,
+            }
+        ]
+
+        result = carry_forward_unresolved_timing(current, previous, ref)
+
+        assert result[0]["timing"] == "15 Aralık Salı gecesi"
+        assert result[0]["effective_at"] == effective_iso
+
+    def test_keeps_fresh_explicit_timing_instead_of_overwriting(self):
+        ref = datetime(2026, 12, 14, 10, 0, tzinfo=IST)
+        new_effective = datetime(2026, 12, 17, 0, 0, tzinfo=IST).isoformat()
+        old_effective = datetime(2026, 12, 16, 0, 0, tzinfo=IST).isoformat()
+        current = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount_tl": -3.5,
+                "timing": "16 Aralık Çarşamba gecesi",
+                "effective_at": new_effective,
+            }
+        ]
+        previous = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount_tl": -3.5,
+                "timing": "15 Aralık Salı gecesi",
+                "effective_at": old_effective,
+            }
+        ]
+
+        result = carry_forward_unresolved_timing(current, previous, ref)
+
+        assert result[0]["timing"] == "16 Aralık Çarşamba gecesi"
+        assert result[0]["effective_at"] == new_effective
+
+    def test_drops_expired_previous_timing(self):
+        ref = datetime(2026, 12, 16, 0, 5, tzinfo=IST)
+        expired_effective = datetime(2026, 12, 16, 0, 0, tzinfo=IST).isoformat()
+        current = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount_tl": -3.5,
+                "timing": PENDING_TIMING,
+                "effective_at": None,
+            }
+        ]
+        previous = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount_tl": -3.5,
+                "timing": "15 Aralık Salı gecesi",
+                "effective_at": expired_effective,
+            }
+        ]
+
+        result = carry_forward_unresolved_timing(current, previous, ref)
+
+        assert result[0]["timing"] == PENDING_TIMING
+        assert result[0]["effective_at"] is None
+
+    def test_ignores_direction_flip_or_large_amount_jump(self):
+        ref = datetime(2026, 12, 13, 21, 40, tzinfo=IST)
+        effective_iso = datetime(2026, 12, 16, 0, 0, tzinfo=IST).isoformat()
+        previous = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount_tl": -0.8,
+                "timing": "15 Aralık Salı gecesi",
+                "effective_at": effective_iso,
+            },
+            {
+                "fuel": "Benzin",
+                "direction": "increase",
+                "expected_amount_tl": 2.0,
+                "timing": "15 Aralık Salı gecesi",
+                "effective_at": effective_iso,
+            },
+        ]
+        current = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount_tl": -4.0,
+                "timing": PENDING_TIMING,
+                "effective_at": None,
+            },
+            {
+                "fuel": "Benzin",
+                "direction": "decrease",
+                "expected_amount_tl": -2.0,
+                "timing": PENDING_TIMING,
+                "effective_at": None,
+            },
+        ]
+
+        result = carry_forward_unresolved_timing(current, previous, ref)
+
+        assert result[0]["timing"] == PENDING_TIMING
+        assert result[1]["timing"] == PENDING_TIMING
+
+    def test_allows_minor_revision_in_expected_amount(self):
+        ref = datetime(2026, 12, 13, 21, 40, tzinfo=IST)
+        effective_iso = datetime(2026, 12, 16, 0, 0, tzinfo=IST).isoformat()
+        current = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount_tl": -3.8,
+                "timing": PENDING_TIMING,
+                "effective_at": None,
+            }
+        ]
+        previous = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount_tl": -3.5,
+                "timing": "15 Aralık Salı gecesi",
+                "effective_at": effective_iso,
+            }
+        ]
+
+        result = carry_forward_unresolved_timing(current, previous, ref)
+
+        assert result[0]["timing"] == "15 Aralık Salı gecesi"
+        assert result[0]["effective_at"] == effective_iso

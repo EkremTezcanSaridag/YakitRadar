@@ -390,3 +390,195 @@ class TestCallGroqAnalysis:
         signal = build_market_signal([])
 
         assert signal["analysis"]["mode"] == "rules"
+
+
+class TestNewsTimingLookbackAndRetention:
+    def test_fetch_news_items_defaults_to_at_least_40_items(self, monkeypatch):
+        from datetime import datetime, timedelta, timezone
+        from email.utils import format_datetime
+        from types import SimpleNamespace
+        from market_signals import fetch_news_items
+
+        now = datetime.now(timezone(timedelta(hours=3)))
+        rss_items = []
+        for idx in range(30):
+            pub_date = format_datetime(now - timedelta(minutes=idx * 10))
+            title = (
+                "Motorine salı gecesi dev indirim bekleniyor"
+                if idx == 24
+                else f"Akaryakıt fiyatlarında son dakika tablo #{idx}"
+            )
+            rss_items.append(
+                f"<item><title>{title}</title><link>https://example.com/{idx}</link>"
+                f"<pubDate>{pub_date}</pubDate><source>Haber {idx}</source></item>"
+            )
+
+        xml_bytes = (
+            "<?xml version='1.0' encoding='UTF-8'?><rss><channel>"
+            + "".join(rss_items)
+            + "</channel></rss>"
+        ).encode("utf-8")
+
+        call_count = 0
+
+        def fake_request(*_args, **_kwargs):
+            nonlocal call_count
+            call_count += 1
+            payload = xml_bytes if call_count == 1 else b"<?xml version='1.0'?><rss><channel></channel></rss>"
+            return SimpleNamespace(content=payload)
+
+        monkeypatch.setattr("market_signals.make_request_with_retry", fake_request)
+        monkeypatch.setattr("market_signals.fetch_publisher_news_items", lambda _parse: [])
+
+        items = fetch_news_items()
+
+        assert len(items) == 30
+        assert any("salı gecesi" in item["title"].lower() for item in items[20:])
+
+    def test_build_market_signal_uses_items_past_20_for_timing_while_capping_groq(self, monkeypatch):
+        from datetime import datetime, timedelta, timezone
+        from market_signals import build_market_signal
+
+        ist = timezone(timedelta(hours=3))
+        now = datetime.now(ist)
+
+        news_pool = [
+            {
+                "title": f"Son dakika akaryakıt fiyatları için tarih belli oldu #{idx}",
+                "source": f"Kaynak {idx}",
+                "url": f"https://example.com/{idx}",
+                "published_at": (now - timedelta(minutes=idx + 1)).isoformat(),
+                "published_at_parsed": now - timedelta(minutes=idx + 1),
+                "summary": None,
+                "description": None,
+                "price_mentions": [],
+            }
+            for idx in range(24)
+        ]
+        news_pool.append(
+            {
+                "title": "Motorine salı gecesi 3,50 TL indirim bekleniyor",
+                "source": "Aydın Denge Haber",
+                "url": "https://example.com/24",
+                "published_at": (now - timedelta(hours=5)).isoformat(),
+                "published_at_parsed": now - timedelta(hours=5),
+                "summary": None,
+                "description": None,
+                "price_mentions": ["3,50 TL"],
+            }
+        )
+
+        seen_payload_news_count = []
+
+        def fake_groq(payload):
+            seen_payload_news_count.append(len(payload["news"]))
+            return {
+                "model": "groq:test-model",
+                "direction": "decrease",
+                "summary": "Motorinde indirim bekleniyor.",
+                "confidence": "high",
+                "target_fuel": "Motorin",
+                "expected_amount": -3.5,
+                "timing": "Tarih bekleniyor",
+                "fuel_signals": [
+                    {
+                        "fuel": "Benzin",
+                        "direction": "neutral",
+                        "expected_amount_tl": None,
+                        "expected_amount": None,
+                        "reason": "",
+                        "timing": "Gündemde değişim yok",
+                    },
+                    {
+                        "fuel": "Motorin",
+                        "direction": "decrease",
+                        "expected_amount_tl": -3.5,
+                        "expected_amount": -3.5,
+                        "reason": "Sektör beklentisi",
+                        "timing": "Tarih bekleniyor",
+                    },
+                    {
+                        "fuel": "LPG",
+                        "direction": "neutral",
+                        "expected_amount_tl": None,
+                        "expected_amount": None,
+                        "reason": "",
+                        "timing": "Gündemde değişim yok",
+                    },
+                ],
+            }
+
+        monkeypatch.setattr("market_signals.fetch_news_items", lambda: list(news_pool))
+        monkeypatch.setattr("market_signals.fetch_pump_price_rows", lambda: [])
+        monkeypatch.setattr("market_signals.fetch_gecmis_rows", lambda limit=7: [])
+        monkeypatch.setattr("market_signals.fetch_brent_history", lambda limit=12: [])
+        monkeypatch.setattr("market_signals.fetch_usd_try_history", lambda limit=12: [])
+        monkeypatch.setattr("market_signals.call_groq_analysis", fake_groq)
+
+        signal = build_market_signal([])
+        motorin = next(item for item in signal["signals"] if item["fuel"] == "Motorin")
+
+        assert seen_payload_news_count == [20]
+        assert len(signal["news_items"]) == 20
+        assert "Salı gecesi" in motorin["timing"]
+        assert motorin["effective_at"] is not None
+
+    def test_build_market_signal_carries_forward_unexpired_previous_timing(self, monkeypatch):
+        from datetime import datetime, timedelta, timezone
+        from market_signals import build_market_signal
+
+        ist = timezone(timedelta(hours=3))
+        future_effective = (datetime.now(ist) + timedelta(days=2)).replace(
+            hour=0,
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
+        preserved_label = "15 Aralık Salı gecesi"
+
+        monkeypatch.setattr("market_signals.fetch_news_items", lambda: [])
+        monkeypatch.setattr("market_signals.fetch_pump_price_rows", lambda: [])
+        monkeypatch.setattr("market_signals.fetch_gecmis_rows", lambda limit=7: [])
+        monkeypatch.setattr("market_signals.fetch_brent_history", lambda limit=12: [])
+        monkeypatch.setattr("market_signals.fetch_usd_try_history", lambda limit=12: [])
+        monkeypatch.setattr(
+            "market_signals.call_groq_analysis",
+            lambda _payload: {
+                "model": "groq:test-model",
+                "direction": "decrease",
+                "summary": "Motorinde indirim bekleniyor.",
+                "confidence": "high",
+                "target_fuel": "Motorin",
+                "expected_amount": -3.5,
+                "timing": "Tarih bekleniyor",
+                "fuel_signals": [
+                    {
+                        "fuel": "Motorin",
+                        "direction": "decrease",
+                        "expected_amount_tl": -3.5,
+                        "expected_amount": -3.5,
+                        "reason": "Sektör beklentisi",
+                        "timing": "Tarih bekleniyor",
+                    }
+                ],
+            },
+        )
+
+        previous_signal = {
+            "signals": [
+                {
+                    "fuel": "Motorin",
+                    "direction": "decrease",
+                    "expected_amount_tl": -3.5,
+                    "timing": preserved_label,
+                    "effective_at": future_effective.isoformat(),
+                }
+            ]
+        }
+
+        signal = build_market_signal([], previous_signal=previous_signal)
+        motorin = next(item for item in signal["signals"] if item["fuel"] == "Motorin")
+
+        assert motorin["timing"] == preserved_label
+        assert motorin["effective_at"] == future_effective.isoformat()
+        assert signal["analysis"]["ai"]["timing"] == preserved_label
