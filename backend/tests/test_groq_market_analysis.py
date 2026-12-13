@@ -627,3 +627,41 @@ class TestCarryForwardUnresolvedTiming:
 
         assert result[0]["timing"] == "15 Aralık Salı gecesi"
         assert result[0]["effective_at"] == effective_iso
+
+    def test_rejects_past_seo_article_dateline_and_falls_back_to_news_timing(self):
+        evening_ref = datetime(2026, 12, 13, 22, 0, tzinfo=IST)
+        news_items = [
+            {
+                "title": "Motorine 3,5 TL'yi aşan indirim geliyor 13 Aralık İstanbul güncel fiyatlar",
+                "published_at": evening_ref.isoformat(),
+                "published_at_parsed": evening_ref,
+                "bu_gece_already_applied": False,
+            },
+            {
+                "title": "Depo dolduracaklar dikkat! Akaryakıtta gözler salı gecesine çevrildi",
+                "published_at": datetime(2026, 12, 13, 15, 0, tzinfo=IST).isoformat(),
+                "published_at_parsed": datetime(2026, 12, 13, 15, 0, tzinfo=IST),
+                "bu_gece_already_applied": False,
+            },
+        ]
+        parsed = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "expected_amount": -3.5,
+                "expected_amount_tl": -3.5,
+                "timing": "13 Aralık Pazar",
+            }
+        ]
+        mobile = build_mobile_fuel_signals(
+            parsed,
+            "medium",
+            85,
+            timing="13 Aralık Pazar",
+            reference_time=evening_ref,
+            news_items=news_items,
+        )
+        motorin = next(item for item in mobile if item["fuel"] == "Motorin")
+
+        assert motorin["timing"] == "15 Aralık Salı gecesi"
+        assert motorin["effective_at"] == datetime(2026, 12, 16, 0, 0, tzinfo=IST).isoformat()

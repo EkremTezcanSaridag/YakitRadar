@@ -1651,6 +1651,52 @@ def derive_overall_direction(signals: list[dict[str, Any]]) -> str:
     return scored[0]["direction"]
 
 
+def _is_acceptable_resolved_timing(
+    candidate: str,
+    resolved_timing: str,
+    resolved_effective_dt: datetime | None,
+    reference_time: datetime,
+) -> bool:
+    if is_vague_timing(resolved_timing) or resolved_effective_dt is None:
+        return False
+
+    now_local = _to_istanbul_datetime(reference_time)
+    if resolved_effective_dt > now_local:
+        return True
+
+    # Overnight 'bu gece' expectations published yesterday stay valid on that morning's summary.
+    normalized_candidate = normalize_extraction_text(candidate)
+    return "bu gece" in normalized_candidate and resolved_effective_dt.date() == now_local.date()
+
+
+def resolve_candidate_timing(
+    candidates: tuple[Any, ...],
+    signal_ref: datetime,
+    reference_time: datetime,
+    fuel: str = "",
+    news_items: list[dict[str, Any]] | None = None,
+) -> tuple[str, datetime | None]:
+    """Pick first non-stale future timing candidate, else infer from news items or return pending."""
+    for raw_candidate in candidates:
+        candidate = str(raw_candidate or "").strip()
+        if not candidate or is_vague_timing(candidate):
+            continue
+        resolved_timing, resolved_effective_dt = resolve_timing_and_effective_at(
+            signal_ref,
+            timing=candidate,
+            normalized_title="",
+        )
+        if _is_acceptable_resolved_timing(candidate, resolved_timing, resolved_effective_dt, reference_time):
+            return resolved_timing, resolved_effective_dt
+
+    if news_items is not None:
+        inferred = infer_timing_from_news_items(fuel, news_items, reference_time)
+        if inferred is not None:
+            return inferred
+
+    return PENDING_TIMING, None
+
+
 def build_mobile_fuel_signals(
     parsed_signals: list[dict[str, Any]],
     confidence: str,
@@ -1680,23 +1726,13 @@ def build_mobile_fuel_signals(
             fuel_score = max(score, 85)
             fuel_confidence = confidence or DEFAULT_CONFIDENCE
             fuel_amount = amount if amount is not None else 0.0
-            chosen_candidate = next(
-                (
-                    str(candidate).strip()
-                    for candidate in (signal.get("timing"), timing_value)
-                    if candidate and not is_vague_timing(str(candidate))
-                ),
-                None,
+            fuel_timing, effective_dt = resolve_candidate_timing(
+                (signal.get("timing"), timing_value),
+                signal_ref=signal_ref,
+                reference_time=reference_time,
+                fuel=fuel,
+                news_items=news_items,
             )
-            if chosen_candidate:
-                fuel_timing, effective_dt = resolve_timing_and_effective_at(
-                    signal_ref,
-                    timing=chosen_candidate,
-                    normalized_title="",
-                )
-            else:
-                inferred = infer_timing_from_news_items(fuel, news_items, reference_time)
-                fuel_timing, effective_dt = inferred if inferred is not None else (PENDING_TIMING, None)
 
         if effective_dt is not None:
             effective_at = effective_dt.isoformat()

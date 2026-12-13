@@ -32,11 +32,9 @@ from groq_market_analysis import (
     enrich_news_item,
     extract_price_amounts_from_fields,
     format_gecmis_trend,
-    format_timing_with_calendar_date,
     format_turkish_calendar_date,
-    infer_timing_from_news_items,
-    is_vague_timing,
     parse_groq_fuel_signals,
+    resolve_candidate_timing,
     resolve_market_summary,
     strip_news_title_source_suffix,
 )
@@ -99,7 +97,7 @@ NEWS_FEEDS = [
     },
 ]
 NEWS_MAX_AGE_HOURS = int(os.getenv("NEWS_MAX_AGE_HOURS", "24"))
-NEWS_FETCH_LIMIT = int(os.getenv("NEWS_FETCH_LIMIT", "40"))
+NEWS_FETCH_LIMIT = int(os.getenv("NEWS_FETCH_LIMIT", "50"))
 NEWS_PRICE_PATTERN = re.compile(r"(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:(?:TL|lira)\b|₺)", re.IGNORECASE)
 NEWS_BLOCKED_SOURCES = {
     "instagram.com",
@@ -1155,7 +1153,7 @@ def build_groq_analysis_prompt(payload: dict) -> str:
         "6. timing: somut beklenti yoksa \"Gündemde değişim yok\"; varsa tüm haber başlıklarındaki zamanlama ipuçlarını "
         "(yakıt adı geçmese bile 'akaryakıt' genel başlıklarında 'salı gecesi', 'bu gece', 'yarın', '15 Aralık' olabilir) "
         "birleştirerek mutlaka tam takvim tarihiyle yaz (ör. \"14 Aralık Pazartesi 00:01\", \"15 Aralık Salı gecesi\", \"16 Aralık Çarşamba\"). "
-        "Başlıklardaki geçmiş tarihli 'GG Ay güncel fiyatlar' kalıplarını değişim tarihi sanma. ASLA \"Yakında\" yazma; "
+        "Başlıklardaki 'GG Ay güncel fiyatlar', '13 Aralık fiyatları' gibi yayın/tablo tarihlerini ASLA değişim tarihi sanma; yalnızca gelecekteki zam/indirim gününü yaz. ASLA \"Yakında\" yazma; "
         "hiçbir haberde gün/tarih ipucu yoksa yalnızca \"Tarih bekleniyor\" yaz.\n"
         "7. confidence: kanıt gücüne göre high|medium|low; belirsizse low.\n"
         "8. summary: TEK kısa cümle, paragraf veya açıklama YOK. Biçim:\n"
@@ -1217,9 +1215,7 @@ def _parse_groq_chat_response(payload: dict, parsed: dict, model: str) -> dict:
             )
         except ValueError:
             ref_dt = datetime.now(ISTANBUL_TZ)
-        timing = format_timing_with_calendar_date(ref_dt, timing=timing)
-        if is_vague_timing(timing):
-            timing = PENDING_TIMING
+        timing, _ = resolve_candidate_timing((timing,), signal_ref=ref_dt, reference_time=ref_dt)
 
     summary = resolve_market_summary(parsed.get("summary"), fuel_signals)
     source_disagreement_note = (
@@ -1425,14 +1421,18 @@ def build_market_signal(price_changes=None, previous_price_memory=None, previous
             news_items=news_items,
         )
     else:
-        fallback_timing = timing
-        if direction != "neutral":
-            if not fallback_timing or is_vague_timing(fallback_timing):
-                fallback_fuel = target_fuel if target_fuel in {"Benzin", "Motorin", "LPG"} else ""
-                inferred = infer_timing_from_news_items(fallback_fuel, news_items, calculated_at)
-                fallback_timing = inferred[0] if inferred is not None else PENDING_TIMING
-            else:
-                fallback_timing = format_timing_with_calendar_date(calculated_at, timing=fallback_timing)
+        fallback_fuel = target_fuel if target_fuel in {"Benzin", "Motorin", "LPG"} else ""
+        fallback_timing, _ = (
+            resolve_candidate_timing(
+                (timing,),
+                signal_ref=calculated_at,
+                reference_time=calculated_at,
+                fuel=fallback_fuel,
+                news_items=news_items,
+            )
+            if direction != "neutral"
+            else (DEFAULT_TIMING, None)
+        )
         fuel_signals = build_fuel_signals(
             direction,
             confidence,
