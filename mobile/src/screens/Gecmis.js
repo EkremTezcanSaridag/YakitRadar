@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native'
 import EmptyState from '../components/EmptyState'
+import BannerAdSlot from '../components/BannerAdSlot'
 import FuelDataStatusBanner from '../components/FuelDataStatusBanner'
 import FuelPriceLegalNote from '../components/FuelPriceLegalNote'
 import ScreenHeader from '../components/ScreenHeader'
@@ -368,6 +369,7 @@ export default function Gecmis() {
             <Text style={styles.statValue}>{formatDecimalTr(historyView.maxPrice)}</Text>
           </View>
         </View>
+        <BannerAdSlot style={styles.bannerSlot} />
         </>
         ) : null}
         </>
@@ -529,6 +531,9 @@ const styles = StyleSheet.create({
     fontSize: typography.body,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
+  },
+  bannerSlot: {
+    marginTop: spacing.section,
   },
   pressed: {
     opacity: 0.88,

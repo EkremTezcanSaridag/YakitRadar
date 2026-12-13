@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { StatusBar } from 'expo-status-bar'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
@@ -6,7 +6,7 @@ import { CommonActions } from '@react-navigation/native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { getPrivacyPolicyUrl } from '../config/publicLinks'
-import { isPrivacyOptionsAvailable, openAdPrivacyOptions } from '../services/adManager'
+import { isPrivacyOptionsAvailable, openAdPrivacyOptions, subscribeAdStatus } from '../services/adManager'
 import {
   ABOUT_DATA_NOTE,
   ABOUT_DISCLAIMER_BODY,
@@ -20,6 +20,13 @@ export default function Hakkinda({ navigation }) {
   const privacyPolicyUrl = getPrivacyPolicyUrl()
   const [privacyOptionsAvailable, setPrivacyOptionsAvailable] = useState(() => isPrivacyOptionsAvailable())
   const [privacyBusy, setPrivacyBusy] = useState(false)
+
+  useEffect(() => {
+    setPrivacyOptionsAvailable(isPrivacyOptionsAvailable())
+    return subscribeAdStatus(() => {
+      setPrivacyOptionsAvailable(isPrivacyOptionsAvailable())
+    })
+  }, [])
 
   async function handleOpenPrivacyOptions() {
     if (privacyBusy) {

@@ -1,0 +1,29 @@
+# Ortam ve gizli anahtar dosyaları
+.env
+.env.*
+!.env.example
+
+# İmza / keystore / servis hesapları
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+*service*account*
+*firebase-adminsdk*
+firebase-key.json
+
+# Yerel build ve release artefaktları
+*.apk
+*.aab
+SHA256SUMS.txt
+
+# Python / test / geçici çıktılar
+__pycache__/
+.venv/
+venv/
+.coverage
+coverage.xml
+htmlcov/

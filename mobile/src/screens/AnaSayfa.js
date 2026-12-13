@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import CityPickerModal from '../components/CityPickerModal'
+import BannerAdSlot from '../components/BannerAdSlot'
 import ExpectedChangeEmptyNote from '../components/ExpectedChangeEmptyNote'
 import ExpectedChangeSection from '../components/ExpectedChangeSection'
 import EmptyState from '../components/EmptyState'
@@ -287,6 +288,8 @@ export default function AnaSayfa() {
           })}
         </View>
 
+        <BannerAdSlot style={styles.bannerSlot} />
+
         <View style={styles.section}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.sectionLabelRow}>
@@ -518,6 +521,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   fuelSelector: {
+    marginBottom: spacing.section,
+  },
+  bannerSlot: {
     marginBottom: spacing.section,
   },
   section: {

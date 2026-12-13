@@ -72,7 +72,7 @@ const tabIcons = {
 }
 
 const startupNotificationMeta = {
-  trackedCities: ['İstanbul', 'Ankara', 'İzmir'],
+  trackedCities: [],
   trackedFuels: defaultNotificationSettings.trackedFuels,
 }
 
@@ -117,11 +117,13 @@ function MainTabs() {
 
   return (
     <Tab.Navigator
-      screenListeners={{
+      screenListeners={({ navigation }) => ({
         tabPress: () => {
-          trackAdInteraction()
+          if (!navigation.isFocused()) {
+            trackAdInteraction()
+          }
         },
-      }}
+      })}
       safeAreaInsets={{ bottom: insets.bottom }}
       tabBar={(props) => (
         <SakinSolmaTabBar
@@ -214,6 +216,17 @@ function AppRoot() {
     if (bootState !== 'app') {
       return undefined
     }
+
+    initAds().catch((error) => logError('startup.ads', error))
+    loadNotificationSettings()
+      .then(async (settings) => {
+        const trackedCities = await loadFavoriteCities()
+        await syncExistingNotificationPermission(settings, {
+          ...startupNotificationMeta,
+          trackedCities,
+        })
+      })
+      .catch((error) => logError('startup.notificationSettings', error))
 
     let active = true
 
@@ -312,21 +325,8 @@ function AppRoot() {
 
 export default function App() {
   useEffect(() => {
-    initAds().catch((error) => logError('startup.ads', error))
     setupNotificationChannels().catch((error) => logError('startup.notificationChannels', error))
-    const unsubscribe = subscribeToNotificationEvents()
-
-    loadNotificationSettings()
-      .then(async (settings) => {
-        const trackedCities = await loadFavoriteCities()
-        await syncExistingNotificationPermission(settings, {
-          ...startupNotificationMeta,
-          trackedCities,
-        })
-      })
-      .catch((error) => logError('startup.notificationSettings', error))
-
-    return unsubscribe
+    return subscribeToNotificationEvents()
   }, [])
 
   return (

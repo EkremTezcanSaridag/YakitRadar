@@ -117,6 +117,23 @@ class TestMatching:
         assert len(matches) == 1
         assert matches[0]["expected_amount"] == 0.4
 
+    def test_tiny_jitter_below_minimum_actual_does_not_match(self):
+        matches = find_realized_expectations(
+            [_change(old=48.10, new=48.05)],
+            [_expectation(amount=0.5)],
+        )
+
+        assert matches == []
+
+    def test_min_city_count_prevents_single_city_false_match(self):
+        matches = find_realized_expectations(
+            [_change(old=48.10, new=42.90)],
+            [_expectation()],
+            min_city_count=5,
+        )
+
+        assert matches == []
+
     def test_newest_expectation_per_fuel_wins(self):
         expectations = [
             _expectation(amount=5.2, signal_date="2026-11-24"),
@@ -259,12 +276,23 @@ class TestSignalLookup:
     def test_realization_lookup_uses_recent_signals(self, monkeypatch):
         monkeypatch.setattr(fiyat_servisi, "son_beklenen_sinyalleri_oku", lambda: [_expectation()])
 
-        matches = fiyat_servisi.beklenen_degisim_gerceklesti_mi(
-            [_change(old=48.10, new=42.90)]
-        )
+        changes = [
+            _change(city=city, old=48.10, new=42.90)
+            for city in ("İstanbul", "Ankara", "İzmir", "Bursa", "Antalya")
+        ]
+        matches = fiyat_servisi.beklenen_degisim_gerceklesti_mi(changes)
 
         assert len(matches) == 1
         assert matches[0]["expected_amount"] == 5.2
+
+    def test_realization_lookup_ignores_isolated_single_city_move(self, monkeypatch):
+        monkeypatch.setattr(fiyat_servisi, "son_beklenen_sinyalleri_oku", lambda: [_expectation()])
+
+        matches = fiyat_servisi.beklenen_degisim_gerceklesti_mi(
+            [_change(city="İstanbul", old=48.10, new=42.90)]
+        )
+
+        assert matches == []
 
 
 class _Pipeline:

@@ -15,10 +15,14 @@ expo-env.d.ts
 .kotlin/
 *.orig.*
 *.jks
+*.keystore
 *.p8
 *.p12
 *.key
 *.mobileprovision
+*service*account*
+*firebase-adminsdk*
+firebase-key.json
 
 # Metro
 .metro-health-check*
@@ -34,7 +38,13 @@ yarn-error.*
 
 # local env files
 .env
-.env*.local
+.env.*
+!.env.example
+
+# release artifacts
+*.apk
+*.aab
+SHA256SUMS.txt
 
 # typescript
 *.tsbuildinfo

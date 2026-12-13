@@ -74,4 +74,16 @@ assert.throws(
   /Release builds with EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_ANDROID require ADMOB_ANDROID_APP_ID/,
 )
 
+assert.throws(
+  () =>
+    buildPluginsWithAds([], {
+      env: { EXPO_PUBLIC_ADMOB_BANNER_ID_ANDROID: 'ca-app-pub-123/789' },
+      isProductionBuild: false,
+      isReleaseBuild: true,
+      platform: 'android',
+      warn: () => {},
+    }),
+  /Release builds with EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_ANDROID require ADMOB_ANDROID_APP_ID/,
+)
+
 console.log('admob-app-config tests passed')

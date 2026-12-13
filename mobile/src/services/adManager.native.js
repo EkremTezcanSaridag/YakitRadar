@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Platform } from 'react-native'
 import mobileAds, { AdEventType, InterstitialAd, TestIds } from 'react-native-google-mobile-ads'
 import { prepareAdsConsent, showPrivacyOptionsForm } from './adConsent'
@@ -5,12 +6,16 @@ import {
   createInterstitialPolicyState,
   markInterstitialShown,
   recordTabTransition,
+  restoreInterstitialPolicyState,
+  serializeInterstitialPolicyState,
   shouldOfferInterstitial,
 } from './adInterstitialPolicy'
-import { resolveInterstitialUnitId } from './adUnitIdLogic'
+import { resolveBannerUnitId, resolveInterstitialUnitId } from './adUnitIdLogic'
 import { logError } from '../utils/logger'
 
 export { MIN_TAB_TRANSITIONS_BEFORE_AD as AD_INTERACTION_THRESHOLD } from './adInterstitialPolicy'
+
+const AD_POLICY_STORAGE_KEY = '@yakit-radar/ad-policy-state'
 
 let policyState = createInterstitialPolicyState()
 let interstitialAd = null
@@ -19,6 +24,25 @@ let isAdLoading = false
 let adsEnabled = false
 let requestNonPersonalizedAdsOnly = true
 let privacyOptionsAvailable = false
+let initPromise = null
+const statusListeners = new Set()
+
+function notifyAdStatusListeners() {
+  for (const listener of statusListeners) {
+    try {
+      listener()
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
+function persistPolicyState(nextState) {
+  AsyncStorage.setItem(
+    AD_POLICY_STORAGE_KEY,
+    JSON.stringify(serializeInterstitialPolicyState(nextState)),
+  ).catch(() => {})
+}
 
 function resolveNativeInterstitialUnitId() {
   const logicalId = resolveInterstitialUnitId({
@@ -39,38 +63,108 @@ function resolveNativeInterstitialUnitId() {
   return logicalId
 }
 
-async function enableAndLoadAds(adUnitId) {
+function resolveNativeBannerUnitId() {
+  const logicalId = resolveBannerUnitId({
+    platform: Platform.OS,
+    devMode: __DEV__,
+    androidUnitId: process.env.EXPO_PUBLIC_ADMOB_BANNER_ID_ANDROID,
+    iosUnitId: process.env.EXPO_PUBLIC_ADMOB_BANNER_ID_IOS,
+  })
+
+  if (!logicalId) {
+    return null
+  }
+
+  if (__DEV__) {
+    return TestIds.ADAPTIVE_BANNER ?? TestIds.BANNER
+  }
+
+  return logicalId
+}
+
+async function restoreStoredPolicyState() {
+  try {
+    const raw = await AsyncStorage.getItem(AD_POLICY_STORAGE_KEY)
+    if (!raw) {
+      return
+    }
+    const parsed = JSON.parse(raw)
+    policyState = restoreInterstitialPolicyState(parsed)
+  } catch {
+    // ignore corrupted cache
+  }
+}
+
+async function enableAndLoadAds(interstitialUnitId) {
   try {
     await mobileAds().initialize()
     adsEnabled = true
-    loadNextInterstitial(adUnitId)
+    if (interstitialUnitId) {
+      loadNextInterstitial(interstitialUnitId)
+    }
+    notifyAdStatusListeners()
     return true
   } catch (error) {
     adsEnabled = false
+    notifyAdStatusListeners()
     logError('ads.init', error)
     return false
   }
 }
 
 export async function initAds() {
-  const adUnitId = resolveNativeInterstitialUnitId()
-
-  if (!adUnitId) {
-    adsEnabled = false
-    privacyOptionsAvailable = false
-    return
+  if (initPromise) {
+    return initPromise
   }
 
-  const consent = await prepareAdsConsent()
-  privacyOptionsAvailable = Boolean(consent.canShowPrivacyOptions)
+  initPromise = (async () => {
+    await restoreStoredPolicyState()
 
-  if (!consent.canRequestAds) {
-    adsEnabled = false
-    return
+    const interstitialUnitId = resolveNativeInterstitialUnitId()
+    const bannerUnitId = resolveNativeBannerUnitId()
+
+    if (!interstitialUnitId && !bannerUnitId) {
+      adsEnabled = false
+      privacyOptionsAvailable = false
+      notifyAdStatusListeners()
+      return
+    }
+
+    const consent = await prepareAdsConsent()
+    privacyOptionsAvailable = Boolean(consent.canShowPrivacyOptions)
+
+    if (!consent.canRequestAds) {
+      adsEnabled = false
+      notifyAdStatusListeners()
+      return
+    }
+
+    requestNonPersonalizedAdsOnly = consent.requestNonPersonalizedAdsOnly
+    await enableAndLoadAds(interstitialUnitId)
+  })().finally(() => {
+    initPromise = null
+  })
+
+  return initPromise
+}
+
+export function subscribeAdStatus(listener) {
+  if (typeof listener !== 'function') {
+    return () => {}
   }
+  statusListeners.add(listener)
+  return () => {
+    statusListeners.delete(listener)
+  }
+}
 
-  requestNonPersonalizedAdsOnly = consent.requestNonPersonalizedAdsOnly
-  await enableAndLoadAds(adUnitId)
+export function getBannerConfig() {
+  const unitId = adsEnabled ? resolveNativeBannerUnitId() : null
+  return {
+    enabled: Boolean(adsEnabled && unitId),
+    unitId,
+    requestNonPersonalizedAdsOnly,
+  }
 }
 
 export function isPrivacyOptionsAvailable() {
@@ -83,7 +177,8 @@ export async function openAdPrivacyOptions() {
     return false
   }
 
-  const adUnitId = resolveNativeInterstitialUnitId()
+  const interstitialUnitId = resolveNativeInterstitialUnitId()
+  const bannerUnitId = resolveNativeBannerUnitId()
   const consent = await prepareAdsConsent()
   privacyOptionsAvailable = Boolean(consent.canShowPrivacyOptions)
   requestNonPersonalizedAdsOnly = consent.requestNonPersonalizedAdsOnly
@@ -91,12 +186,13 @@ export async function openAdPrivacyOptions() {
   isAdLoaded = false
   isAdLoading = false
 
-  if (!adUnitId || !consent.canRequestAds) {
+  if ((!interstitialUnitId && !bannerUnitId) || !consent.canRequestAds) {
     adsEnabled = false
+    notifyAdStatusListeners()
     return true
   }
 
-  await enableAndLoadAds(adUnitId)
+  await enableAndLoadAds(interstitialUnitId)
   return true
 }
 
@@ -143,6 +239,7 @@ export function trackAdInteraction() {
   policyState = recordTabTransition(policyState)
 
   if (!shouldOfferInterstitial(policyState)) {
+    persistPolicyState(policyState)
     return false
   }
 
@@ -152,6 +249,7 @@ export function trackAdInteraction() {
     policyState = markInterstitialShown(policyState)
   }
 
+  persistPolicyState(policyState)
   return shown
 }
 

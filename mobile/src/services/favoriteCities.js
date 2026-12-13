@@ -82,9 +82,20 @@ export async function clearLocationCityMeta() {
   }
 }
 
-/** İlk kurulum veya konumla seçim; hero şehir kaydı. */
+/** İlk kurulum veya konumla seçim; yeni kurulumda yalnızca seçilen şehri kaydeder. */
 export async function markPrimaryCityConfigured(cityName, source = 'manual') {
-  const next = await setPrimaryCity(cityName)
+  let existing = null
+  try {
+    const raw = await AsyncStorage.getItem(storageKey)
+    const parsed = raw ? JSON.parse(raw) : null
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      existing = parsed
+    }
+  } catch {
+    existing = null
+  }
+
+  const next = existing ? await setPrimaryCity(cityName) : await saveFavoriteCities([cityName])
   await AsyncStorage.setItem(configuredKey, '1')
   if (source === 'location') {
     await persistLocationMeta(cityName)
