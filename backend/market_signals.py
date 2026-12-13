@@ -20,6 +20,7 @@ from price_memory_validation import (
 from groq_market_analysis import (
     DEFAULT_CONFIDENCE,
     DEFAULT_TIMING,
+    PENDING_TIMING,
     SOURCE_DISAGREEMENT_NOTE,
     aggregate_news_amount_extractions,
     build_haberlerde_gecen_tutarlar,
@@ -30,6 +31,10 @@ from groq_market_analysis import (
     enrich_news_item,
     extract_price_amounts_from_fields,
     format_gecmis_trend,
+    format_timing_with_calendar_date,
+    format_turkish_calendar_date,
+    infer_timing_from_news_items,
+    is_vague_timing,
     parse_groq_fuel_signals,
     resolve_market_summary,
     strip_news_title_source_suffix,
@@ -922,7 +927,7 @@ def build_fuel_signals(direction, confidence, score, target_fuel=None, expected_
             fuel_score = max(score, 85) if is_target else min(100, round(score * factor))
             fuel_confidence = confidence
             fuel_amount = expected_amount
-            fuel_timing = timing or "Bu gece yarısı"
+            fuel_timing = timing or PENDING_TIMING
         else:
             fuel_direction = "neutral"
             fuel_score = 0
@@ -1137,6 +1142,7 @@ def build_groq_analysis_prompt(payload: dict) -> str:
         "- gecmis_last_7_days: son 7 günün gecmis tablosu (ortalama fiyat ve günlük değişim TL)\n"
         "- macro: Brent (USD) ve USD/TRY ile son kayıt ve bir önceki kayda göre % değişim (varsa)\n"
         "- news: son haber başlıkları; age_hours ve bu_gece_already_applied alanlarına dikkat et\n"
+        "- reference_date_tr / tomorrow_date_tr: bugün ve yarının Türkiye takvim tarihi\n"
         "- haberlerde_gecen_tutarlar: kodun haber metninden çıkardığı tutarlar (başlık + özet/açıklama); yalnızca bu listeden seçim yap\n"
         "KURALLAR:\n"
         "1. Geçmişte uygulanmış zam/indirim ('geldi', 'yansıdı', 'tabela değişti') gelecek beklenti DEĞİLDİR → ilgili yakıt neutral.\n"
@@ -1144,9 +1150,11 @@ def build_groq_analysis_prompt(payload: dict) -> str:
         "3. expected_amount_tl: yalnızca haberlerde_gecen_tutarlar içindeki aynı yakıt ve yön için geçen tutar (zam +, indirim -). Liste dışı veya belirsizse null; ASLA uydurma.\n"
         "4. current_price ve expected_price alanlarını JSON'a yazma; bunlar sistemde hesaplanır.\n"
         "5. Somut yeni beklenti yoksa tüm yakıtlar neutral, expected_amount_tl null.\n"
-        "6. timing: somut beklenti yoksa \"Gündemde değişim yok\"; varsa haberlerde belirtilen kesin günü veya tarihi yaz "
-        "(ör. \"Salı gecesi\", \"15 Aralık Salı\", \"Çarşamba gününden itibaren\", \"Bu gece yarısı\", \"Yarından itibaren\"); "
-        "gün net değilse \"Yakında\" yaz. Haberlerde farklı bir gün geçiyorsa ASLA ezbere \"Bu gece yarısı\" yazma.\n"
+        "6. timing: somut beklenti yoksa \"Gündemde değişim yok\"; varsa tüm haber başlıklarındaki zamanlama ipuçlarını "
+        "(yakıt adı geçmese bile 'akaryakıt' genel başlıklarında 'salı gecesi', 'bu gece', 'yarın', '15 Aralık' olabilir) "
+        "birleştirerek mutlaka tam takvim tarihiyle yaz (ör. \"14 Aralık Pazartesi 00:01\", \"15 Aralık Salı gecesi\", \"16 Aralık Çarşamba\"). "
+        "Başlıklardaki geçmiş tarihli 'GG Ay güncel fiyatlar' kalıplarını değişim tarihi sanma. ASLA \"Yakında\" yazma; "
+        "hiçbir haberde gün/tarih ipucu yoksa yalnızca \"Tarih bekleniyor\" yaz.\n"
         "7. confidence: kanıt gücüne göre high|medium|low; belirsizse low.\n"
         "8. summary: TEK kısa cümle, paragraf veya açıklama YOK. Biçim:\n"
         "   - Etkilenen her yakıt için: '<Yakıt> ↑ <tutar> TL' veya '<Yakıt> ↓ <tutar> TL' (';' ile ayır).\n"
@@ -1157,13 +1165,13 @@ def build_groq_analysis_prompt(payload: dict) -> str:
         "Yanıt: yalnızca geçerli JSON:\n"
         "{\n"
         "  \"direction\": \"neutral|increase|decrease\",\n"
-        "  \"timing\": \"Gündemde değişim yok | Bu gece yarısı | Salı gecesi | 15 Aralık Salı | Yarından itibaren | Yakında\",\n"
+        "  \"timing\": \"Gündemde değişim yok | 14 Aralık Pazartesi 00:01 | 15 Aralık Salı gecesi | 16 Aralık Çarşamba | Tarih bekleniyor\",\n"
         "  \"confidence\": \"high|medium|low\",\n"
         "  \"summary\": \"Motorin ↑ 6,40 TL; Benzin ↓ 0,96 TL\",\n"
         "  \"key_reason\": \"kısa gerekçe\",\n"
         "  \"signals\": [\n"
         "    {\"fuel\": \"Benzin|Motorin|LPG\", \"direction\": \"neutral|increase|decrease\", "
-        "\"expected_amount_tl\": null, \"timing\": \"opsiyonel yakıta özel gün/tarih\", \"reason\": \"haber kaynağı veya kısa açıklama\"}\n"
+        "\"expected_amount_tl\": null, \"timing\": \"opsiyonel yakıta özel tam tarih (ör. 15 Aralık Salı gecesi)\", \"reason\": \"haber kaynağı veya kısa açıklama\"}\n"
         "  ]\n"
         "}\n"
         "Her Benzin, Motorin ve LPG için bir signals öğesi olmalı.\n\n"
@@ -1197,6 +1205,19 @@ def _parse_groq_chat_response(payload: dict, parsed: dict, model: str) -> dict:
     if direction == "neutral":
         timing = DEFAULT_TIMING
         confidence = DEFAULT_CONFIDENCE
+    else:
+        raw_calc = payload.get("calculated_at")
+        try:
+            ref_dt = (
+                datetime.fromisoformat(str(raw_calc).strip().replace("Z", "+00:00"))
+                if raw_calc
+                else datetime.now(ISTANBUL_TZ)
+            )
+        except ValueError:
+            ref_dt = datetime.now(ISTANBUL_TZ)
+        timing = format_timing_with_calendar_date(ref_dt, timing=timing)
+        if is_vague_timing(timing):
+            timing = PENDING_TIMING
 
     summary = resolve_market_summary(parsed.get("summary"), fuel_signals)
     source_disagreement_note = (
@@ -1341,6 +1362,8 @@ def build_market_signal(price_changes=None, previous_price_memory=None):
         "analysis_basis": "news_and_market_context",
         "news_lookback_hours": NEWS_MAX_AGE_HOURS,
         "calculated_at": calculated_at.isoformat(),
+        "reference_date_tr": format_turkish_calendar_date(calculated_at),
+        "tomorrow_date_tr": format_turkish_calendar_date(calculated_at + timedelta(days=1)),
         "timezone": "Europe/Istanbul",
         "pump_averages_tl_per_l": {
             "Benzin": pump_averages.get("Benzin"),
@@ -1398,14 +1421,25 @@ def build_market_signal(price_changes=None, previous_price_memory=None):
             reference_time=calculated_at,
             news_items=news_items,
         )
+        active_signal = next((item for item in fuel_signals if item.get("direction") != "neutral"), None)
+        if active_signal is not None:
+            ai_result["timing"] = active_signal["timing"]
     else:
+        fallback_timing = timing
+        if direction != "neutral":
+            if not fallback_timing or is_vague_timing(fallback_timing):
+                fallback_fuel = target_fuel if target_fuel in {"Benzin", "Motorin", "LPG"} else ""
+                inferred = infer_timing_from_news_items(fallback_fuel, news_items, calculated_at)
+                fallback_timing = inferred[0] if inferred is not None else PENDING_TIMING
+            else:
+                fallback_timing = format_timing_with_calendar_date(calculated_at, timing=fallback_timing)
         fuel_signals = build_fuel_signals(
             direction,
             confidence,
             score,
             target_fuel=target_fuel,
             expected_amount=expected_amount,
-            timing=timing,
+            timing=fallback_timing,
         )
 
     fuel_signals = sanitize_mobile_fuel_signals(fuel_signals)

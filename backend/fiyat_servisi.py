@@ -692,7 +692,7 @@ def bildirim_mesaji_olustur(token_kayit, degisim, realizasyon=None):
     if degisim.get("source") == "expected_change":
         amount = abs(float(degisim.get("diff") or 0))
         hareket = "artis" if degisim.get("direction") == "increase" else "indirim"
-        timing = degisim.get("timing") or "yakinda"
+        timing = degisim.get("timing") or "tarih bekleniyor"
 
         return {
             "to": token_kayit["expo_push_token"],
