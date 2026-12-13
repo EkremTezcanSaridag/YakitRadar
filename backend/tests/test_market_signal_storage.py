@@ -156,3 +156,88 @@ class TestJobExitOnSignalSaveFailure:
                 raise SystemExit(1)
 
         assert exc.value.code == 1
+
+
+class TestPreviousSignalTimingForwarding:
+    def test_onceki_piyasa_sinyali_oku_returns_latest_row(self, monkeypatch):
+        from fiyat_servisi import onceki_piyasa_sinyali_oku
+
+        sample_row = {
+            "signal_date": "2026-12-13",
+            "signals": [
+                {
+                    "fuel": "Motorin",
+                    "direction": "decrease",
+                    "expected_amount_tl": -3.5,
+                    "timing": "15 Aralık Salı gecesi",
+                    "effective_at": "2026-12-16T00:00:00+03:00",
+                }
+            ],
+            "analysis": {"mode": "groq"},
+        }
+
+        class Query:
+            def select(self, *_args, **_kwargs):
+                return self
+
+            def lte(self, *_args, **_kwargs):
+                return self
+
+            def order(self, *_args, **_kwargs):
+                return self
+
+            def limit(self, *_args, **_kwargs):
+                return self
+
+            def execute(self):
+                return type("Result", (), {"data": [sample_row]})()
+
+        class Client:
+            def table(self, _name):
+                return Query()
+
+        monkeypatch.setattr("fiyat_servisi.supabase", Client())
+
+        loaded = onceki_piyasa_sinyali_oku()
+
+        assert loaded["signal_date"] == "2026-12-13"
+        assert loaded["signals"][0]["timing"] == "15 Aralık Salı gecesi"
+
+    def test_piyasa_sinyali_kaydet_forwards_onceki_sinyal(self, monkeypatch):
+        from fiyat_servisi import piyasa_sinyali_kaydet
+
+        captured = {}
+
+        def fake_build(degisimler, onceki_pompa_hafizasi=None, previous_signal=None):
+            captured["previous_signal"] = previous_signal
+            return {
+                "signal_date": "2026-12-13",
+                "direction": "neutral",
+                "confidence": "low",
+                "score": 0,
+                "summary": "ok",
+                "signals": [],
+                "analysis": {},
+                "news_items": [],
+                "sources": {},
+                "calculated_at": "2026-12-13T21:40:00+03:00",
+            }
+
+        class Query:
+            def upsert(self, *_args, **_kwargs):
+                return self
+
+            def execute(self):
+                return None
+
+        class Client:
+            def table(self, _name):
+                return Query()
+
+        monkeypatch.setattr("fiyat_servisi.build_market_signal", fake_build)
+        monkeypatch.setattr("fiyat_servisi.supabase", Client())
+
+        previous = {"signals": [{"fuel": "Motorin", "timing": "15 Aralık Salı gecesi"}]}
+        piyasa_sinyali_kaydet([], None, onceki_sinyal=previous)
+
+        assert captured["previous_signal"] == previous

@@ -951,6 +951,34 @@ def gunluk_pompa_hafizasi_oku():
     }
 
 
+def onceki_piyasa_sinyali_oku():
+    bugun = datetime.now(ISTANBUL_TZ).strftime("%Y-%m-%d")
+
+    try:
+        sonuc = (
+            supabase.table("market_signals")
+            .select("signal_date, signals, analysis")
+            .lte("signal_date", bugun)
+            .order("signal_date", desc=True)
+            .limit(1)
+            .execute()
+        )
+    except Exception as hata:
+        print(f"Onceki piyasa sinyali okunamadi: {hata}")
+        return None
+
+    rows = getattr(sonuc, "data", None) or []
+    if not rows or not isinstance(rows[0], dict):
+        return None
+
+    row = rows[0]
+    return {
+        "signal_date": row.get("signal_date"),
+        "signals": row.get("signals") or [],
+        "analysis": row.get("analysis") or {},
+    }
+
+
 def gunluk_hafiza_bildirimi_gonderildi_mi():
     bugun = datetime.now(ISTANBUL_TZ).strftime("%Y-%m-%dT00:00:00+03:00")
 
@@ -1036,10 +1064,14 @@ def market_signals_upsert_row(row: dict) -> None:
         raise
 
 
-def piyasa_sinyali_kaydet(degisimler=None, onceki_pompa_hafizasi=None):
+def piyasa_sinyali_kaydet(degisimler=None, onceki_pompa_hafizasi=None, onceki_sinyal=None):
     from market_signals import prepare_market_signal_row
 
-    sinyal = build_market_signal(degisimler or [], onceki_pompa_hafizasi)
+    sinyal = build_market_signal(
+        degisimler or [],
+        onceki_pompa_hafizasi,
+        previous_signal=onceki_sinyal,
+    )
     row = prepare_market_signal_row(sinyal)
 
     try:
@@ -1594,9 +1626,14 @@ if __name__ == "__main__":
     else:
         print("UYARI: Scraper basarisiz; gecmis tablosuna yedek veri yazilmadi.")
     onceki_pompa_hafizasi = gunluk_pompa_hafizasi_oku()
+    onceki_sinyal = onceki_piyasa_sinyali_oku()
 
     try:
-        sinyal = piyasa_sinyali_kaydet(degisimler, onceki_pompa_hafizasi)
+        sinyal = piyasa_sinyali_kaydet(
+            degisimler,
+            onceki_pompa_hafizasi,
+            onceki_sinyal=onceki_sinyal,
+        )
     except Exception as hata:
         print("Piyasa sinyali Supabase'e kaydedilemedi. backend/supabase_market_signals.sql dosyasini kontrol edin.")
         print(f"Detay: {hata}")

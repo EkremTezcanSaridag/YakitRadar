@@ -26,6 +26,7 @@ from groq_market_analysis import (
     build_haberlerde_gecen_tutarlar,
     build_macro_snapshot,
     build_mobile_fuel_signals,
+    carry_forward_unresolved_timing,
     compute_pump_averages,
     derive_overall_direction,
     enrich_news_item,
@@ -98,6 +99,7 @@ NEWS_FEEDS = [
     },
 ]
 NEWS_MAX_AGE_HOURS = int(os.getenv("NEWS_MAX_AGE_HOURS", "24"))
+NEWS_FETCH_LIMIT = int(os.getenv("NEWS_FETCH_LIMIT", "40"))
 NEWS_PRICE_PATTERN = re.compile(r"(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:(?:TL|lira)\b|₺)", re.IGNORECASE)
 NEWS_BLOCKED_SOURCES = {
     "instagram.com",
@@ -560,7 +562,7 @@ PUBLISHER_FUEL_KEYWORDS = (
 )
 
 
-def fetch_news_items(limit=20):
+def fetch_news_items(limit=NEWS_FETCH_LIMIT):
     items = []
     seen_titles = set()
 
@@ -1309,7 +1311,7 @@ def call_groq_analysis(payload):
         return None
 
 
-def build_market_signal(price_changes=None, previous_price_memory=None):
+def build_market_signal(price_changes=None, previous_price_memory=None, previous_signal=None):
     calculated_at = datetime.now(ISTANBUL_TZ)
     news_items = fetch_news_items()
 
@@ -1321,8 +1323,9 @@ def build_market_signal(price_changes=None, previous_price_memory=None):
         enrich_news_item(item, calculated_at, normalize_text)
         for item in news_items
     ]
+    primary_news_items = news_items[:GROQ_MAX_NEWS_ITEMS]
     price_analysis = merge_price_memory(summarize_price_changes(price_changes or []), previous_price_memory)
-    news_analysis = score_news_items(news_items)
+    news_analysis = score_news_items(primary_news_items)
     direction = news_analysis["direction"]
     confidence = resolve_news_confidence(news_analysis["score"])
     score = abs(news_analysis["score"])
@@ -1330,7 +1333,7 @@ def build_market_signal(price_changes=None, previous_price_memory=None):
         direction,
         confidence,
         news_analysis,
-        news_items,
+        primary_news_items,
         calculated_at,
     )
 
@@ -1354,9 +1357,9 @@ def build_market_signal(price_changes=None, previous_price_memory=None):
     macro = build_macro_snapshot(brent_history, usd_history)
 
     news_amount_extractions, news_amount_source_disagreement = aggregate_news_amount_extractions(
-        news_items
+        primary_news_items
     )
-    haberlerde_gecen_tutarlar = build_haberlerde_gecen_tutarlar(news_items[:GROQ_MAX_NEWS_ITEMS])
+    haberlerde_gecen_tutarlar = build_haberlerde_gecen_tutarlar(primary_news_items)
 
     ai_payload = {
         "analysis_basis": "news_and_market_context",
@@ -1381,7 +1384,7 @@ def build_market_signal(price_changes=None, previous_price_memory=None):
             "confidence": confidence,
             "score": news_analysis["score"],
         },
-        "news": serialize_news_for_groq(news_items[:GROQ_MAX_NEWS_ITEMS]),
+        "news": serialize_news_for_groq(primary_news_items),
         "news_analysis": news_analysis,
     }
     ai_result = call_groq_analysis(ai_payload)
@@ -1408,7 +1411,7 @@ def build_market_signal(price_changes=None, previous_price_memory=None):
     elif ai_result and ai_result.get("summary"):
         ai_summary = ai_result["summary"]
     else:
-        ai_summary = build_rule_based_ai_summary(direction, confidence, news_analysis, news_items)
+        ai_summary = build_rule_based_ai_summary(direction, confidence, news_analysis, primary_news_items)
 
     mode = resolve_analysis_mode(ai_result)
 
@@ -1421,9 +1424,6 @@ def build_market_signal(price_changes=None, previous_price_memory=None):
             reference_time=calculated_at,
             news_items=news_items,
         )
-        active_signal = next((item for item in fuel_signals if item.get("direction") != "neutral"), None)
-        if active_signal is not None:
-            ai_result["timing"] = active_signal["timing"]
     else:
         fallback_timing = timing
         if direction != "neutral":
@@ -1442,8 +1442,18 @@ def build_market_signal(price_changes=None, previous_price_memory=None):
             timing=fallback_timing,
         )
 
+    previous_signals = previous_signal.get("signals") if isinstance(previous_signal, dict) else None
+    fuel_signals = carry_forward_unresolved_timing(
+        fuel_signals,
+        previous_signals,
+        calculated_at,
+    )
+    active_signal = next((item for item in fuel_signals if item.get("direction") != "neutral"), None)
+    if ai_result and active_signal is not None:
+        ai_result["timing"] = active_signal["timing"]
+
     fuel_signals = sanitize_mobile_fuel_signals(fuel_signals)
-    public_news_items = serialize_news_for_groq(news_items)
+    public_news_items = serialize_news_for_groq(primary_news_items)
 
     return {
         "signal_date": calculated_at.strftime("%Y-%m-%d"),
