@@ -8,6 +8,38 @@ from typing import Any
 ISTANBUL_TZ = timezone(timedelta(hours=3))
 BU_GECE_MORNING_CUTOFF_HOUR = 6
 
+TURKISH_MONTHS = {
+    "ocak": 1,
+    "subat": 2,
+    "mart": 3,
+    "nisan": 4,
+    "mayis": 5,
+    "haziran": 6,
+    "temmuz": 7,
+    "agustos": 8,
+    "eylul": 9,
+    "ekim": 10,
+    "kasim": 11,
+    "aralik": 12,
+}
+
+TURKISH_WEEKDAYS = {
+    "pazartesi": 0,
+    "sali": 1,
+    "carsamba": 2,
+    "persembe": 3,
+    "cuma": 4,
+    "cumartesi": 5,
+    "pazar": 6,
+}
+
+RE_TURKISH_MONTH_DATE = re.compile(
+    r"\b(?P<day>\d{1,2})\s+(?P<month>ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)\b"
+)
+RE_TURKISH_WEEKDAY = re.compile(
+    r"\b(?P<weekday>pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)\b"
+)
+
 ALLOWED_SIGNAL_FUELS = frozenset({"Benzin", "Motorin", "LPG"})
 FUEL_FIELD_MAP = {
     "Benzin": "benzin_95",
@@ -855,25 +887,67 @@ def resolve_bu_gece_reference_time(
     return fallback
 
 
+def compute_timing_effective_at(
+    reference: datetime,
+    timing: str | None = None,
+    normalized_title: str = "",
+) -> datetime | None:
+    """Istanbul midnight when an expected pump change ('bu gece', weekday, or date) applies."""
+    raw_timing = normalize_extraction_text(timing or "")
+    has_bu_gece = title_implies_bu_gece(normalized_title) or "bu gece" in raw_timing
+
+    if not has_bu_gece and (not raw_timing or "gundemde degisim yok" in raw_timing or "yakinda" in raw_timing):
+        return None
+
+    local = _to_istanbul_datetime(reference)
+
+    if has_bu_gece:
+        target_date = local.date()
+        # Daytime & evening news (>= 06:00 TR) mean tonight's upcoming midnight; only 00:00-05:59 targets today's midnight.
+        if local.hour >= BU_GECE_MORNING_CUTOFF_HOUR:
+            target_date = local.date() + timedelta(days=1)
+        return datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
+
+    is_night = "gece" in raw_timing
+
+    month_match = RE_TURKISH_MONTH_DATE.search(raw_timing)
+    if month_match:
+        day = int(month_match.group("day"))
+        month = TURKISH_MONTHS[month_match.group("month")]
+        year = local.year + (1 if month == 1 and local.month == 12 else 0)
+        try:
+            target_date = datetime(year, month, day, tzinfo=ISTANBUL_TZ).date()
+        except ValueError:
+            target_date = None
+        if target_date is not None:
+            if is_night:
+                target_date += timedelta(days=1)
+            return datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
+
+    weekday_match = RE_TURKISH_WEEKDAY.search(raw_timing)
+    if weekday_match:
+        target_wd = TURKISH_WEEKDAYS[weekday_match.group("weekday")]
+        days_ahead = (target_wd - local.weekday()) % 7
+        target_date = local.date() + timedelta(days=days_ahead)
+        if is_night:
+            target_date += timedelta(days=1)
+        return datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
+
+    if "yarin" in raw_timing:
+        offset = 2 if (is_night and local.hour >= BU_GECE_MORNING_CUTOFF_HOUR) else 1
+        target_date = local.date() + timedelta(days=offset)
+        return datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
+
+    return None
+
+
 def compute_bu_gece_effective_at(
     reference: datetime,
     timing: str | None = None,
     normalized_title: str = "",
 ) -> datetime | None:
-    """Istanbul midnight when a 'bu gece' pump change is expected to apply."""
-    timing_value = (timing or "").lower()
-
-    if not title_implies_bu_gece(normalized_title) and "bu gece" not in timing_value:
-        return None
-
-    local = _to_istanbul_datetime(reference)
-    target_date = local.date()
-
-    # Daytime & evening news (>= 06:00 TR) mean tonight's upcoming midnight; only 00:00-05:59 targets today's midnight.
-    if local.hour >= BU_GECE_MORNING_CUTOFF_HOUR:
-        target_date = local.date() + timedelta(days=1)
-
-    return datetime(target_date.year, target_date.month, target_date.day, tzinfo=ISTANBUL_TZ)
+    """Backward-compatible wrapper resolving 'bu gece' and explicit day/date midnights."""
+    return compute_timing_effective_at(reference, timing=timing, normalized_title=normalized_title)
 
 
 def enrich_news_item(item: dict[str, Any], now: datetime, normalize_text_fn) -> dict[str, Any]:
@@ -1093,6 +1167,7 @@ def parse_groq_fuel_signals(
         if current_price is not None and amount is not None:
             expected_price = round(current_price + amount, 2)
 
+        entry_timing = str(entry.get("timing") or "").strip() or None
         by_fuel[fuel] = {
             "fuel": fuel,
             "direction": direction,
@@ -1100,6 +1175,7 @@ def parse_groq_fuel_signals(
             "expected_amount": amount,
             "current_price": current_price,
             "expected_price": expected_price,
+            "timing": entry_timing,
             "reason": str(entry.get("reason") or "").strip(),
         }
 
