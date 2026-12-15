@@ -1353,9 +1353,9 @@ def build_market_signal(price_changes=None, previous_price_memory=None, previous
     macro = build_macro_snapshot(brent_history, usd_history)
 
     news_amount_extractions, news_amount_source_disagreement = aggregate_news_amount_extractions(
-        primary_news_items
+        news_items
     )
-    haberlerde_gecen_tutarlar = build_haberlerde_gecen_tutarlar(primary_news_items)
+    haberlerde_gecen_tutarlar = build_haberlerde_gecen_tutarlar(news_items)
 
     ai_payload = {
         "analysis_basis": "news_and_market_context",
