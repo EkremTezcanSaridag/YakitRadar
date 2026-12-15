@@ -414,13 +414,18 @@ def serialize_news_for_groq(news_items):
 def fetch_usd_try_history(limit=12):
     records_by_date = {}
     today = datetime.now(ISTANBUL_TZ).date()
+    consecutive_errors = 0
 
     for offset in range(0, 32):
         day = today - timedelta(days=offset)
 
         try:
             record = fetch_usd_try_for_date(day)
+            consecutive_errors = 0
         except Exception:
+            consecutive_errors += 1
+            if not records_by_date and consecutive_errors >= 2:
+                break
             continue
 
         if record and record.get("date") not in records_by_date:
