@@ -1827,23 +1827,22 @@ def carry_forward_unresolved_timing(
         current_timing = copy.get("timing")
         current_effective_at = copy.get("effective_at")
 
-        if (
-            copy.get("direction") in {"increase", "decrease"}
-            and is_vague_timing(current_timing)
-            and current_effective_at is None
-        ):
+        if copy.get("direction") in {"increase", "decrease"}:
             previous = prev_by_fuel.get(copy.get("fuel"))
             if previous and _signals_match_for_timing_retention(copy, previous):
                 prev_timing = str(previous.get("timing") or "").strip()
                 prev_effective_dt = _parse_iso_datetime(previous.get("effective_at"))
-                if (
-                    prev_timing
-                    and not is_vague_timing(prev_timing)
-                    and prev_effective_dt is not None
-                    and prev_effective_dt > now_local
-                ):
-                    copy["timing"] = prev_timing
-                    copy["effective_at"] = prev_effective_dt.isoformat()
+                if prev_effective_dt is not None and prev_effective_dt > now_local:
+                    if is_vague_timing(current_timing) and current_effective_at is None:
+                        if prev_timing and not is_vague_timing(prev_timing):
+                            copy["timing"] = prev_timing
+                            copy["effective_at"] = prev_effective_dt.isoformat()
+                    if copy.get("expected_amount_tl") is None and previous.get("expected_amount_tl") is not None:
+                        copy["expected_amount_tl"] = previous.get("expected_amount_tl")
+                        if previous.get("expected_amount") is not None:
+                            copy["expected_amount"] = previous.get("expected_amount")
+                        if copy.get("expected_price") is None and previous.get("expected_price") is not None:
+                            copy["expected_price"] = previous.get("expected_price")
 
         updated.append(copy)
 
