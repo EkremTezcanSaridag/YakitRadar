@@ -1,6 +1,10 @@
 # Yakıt Radar
 
-Türkiye genelinde **benzin, motorin ve LPG** pompa fiyatlarını takip etmek için geliştirilen **Expo (React Native)** mobil uygulama ve **Python** backend deposudur. Veriler Supabase üzerinde tutulur; fiyat güncelleme ve push bildirimleri GitHub Actions ile zamanlanır.
+[![Google Play'den İndir](https://img.shields.io/badge/Google%20Play-Yay%C4%B1nda%20(v1.0.20)-16a34a?logo=google-play&logoColor=white)](https://play.google.com/store/apps/details?id=com.yakitradar.app)
+
+Türkiye genelinde **benzin, motorin ve LPG** pompa fiyatlarını takip etmek için geliştirilen **Expo (React Native)** mobil uygulama ve **Python** backend deposudur. Veriler Supabase üzerinde tutulur; fiyat güncelleme ve push bildirimleri GitHub Actions + harici cron ile zamanlanır.
+
+📲 **Google Play Store:** [Yakıt Radar'ı İndir](https://play.google.com/store/apps/details?id=com.yakitradar.app) · **Kısa Bağlantı:** [onelink.to/622u3v](https://onelink.to/622u3v) · **İndirme Sayfası:** [ekremtezcansaridag.github.io/YakitRadar/indir](https://ekremtezcansaridag.github.io/YakitRadar/indir/)
 
 ## Ne yapar?
 
@@ -14,35 +18,12 @@ Türkiye genelinde **benzin, motorin ve LPG** pompa fiyatlarını takip etmek i�
 - Araç gideri / yakıt fişi kaydı (yerel)
 - İsteğe bağlı reklam (AdMob) ve gizlilik sayfaları
 
-## Sürüm 1.0.18 (özet)
+## Sürüm 1.0.20 (Google Play Yayında)
 
-**Zam / indirim bildirimleri (Sprint 8)**
-
-- Gerçek fiyat değişiminde cihaz başına tek özet push: `İstanbul · Benzin indirimi` veya `3 fiyat değişikliği · 2 zam, 1 indirim`.
-- Bildirim gövdesi eski → yeni fiyat, TL farkı ve yüzde değişimi içerir.
-- Takip edilen il/yakıt filtresi büyük/küçük harf ve Türkçe İ/ı farkına duyarsız.
-- `price_change_alerts` tercihi (varsayılan açık) `register_push_token` ile kaydedilir; kapatınca yalnızca bu bildirim susar.
-- Eski şemada kolon yoksa bildirim yine gönderilir (varsayılan açık).
-- `NOTIFICATION_DEBUG=true` ile eşleşmeyen cihazların takip listeleri loglanır.
-
-**Veri hattı (Sprint 1–3)**
-
-- Yakıt bazlı fiyat koruması: benzin/motorin %10, **LPG %25** sapma eşiği; anormal yakıt eski değerde kalır, diğerleri yazılır.
-- Günlük `gecmis` değişim limitleri yakıt bazlı (LPG 12 TL) ve `PRICE_SANITY_OVERRIDE` ile elle aşılabilir.
-- Scraper başarısızsa `gecmis`'e düz satır yazılmaz; veri sağlık issue'su açılır, başarılı koşuda otomatik kapanır.
-- LPG büyük değişimlerinde bildirim üretilir; mükerrer bildirim ve sessiz saat kuyruğu testlerle korunur.
-
-**Mobil (Sprint 4)**
-
-- Ana Sayfa ve İller ekranlarında `Kaynak güncelleme: 12 Kas 2026 08:05` satırı.
-- 24 saatten eski veride `Fiyatlar 24 saatten eski · Kaynak: …` banner'ı ve `Bayat veri` rozeti.
-- Bayat veride tasarruf tahmini gizlenir; beklenen değişim tutarları görünür kalır.
-- Offline cache zamanı ile kaynak verisinin yaşı ayrı gösterilir.
-
-**Bakım**
-
-- 25 backend test dosyası, 16 mobil script testi.
-- Operasyon runbook'u ve refactor planı: [`docs/OPERATIONS.md`](docs/OPERATIONS.md), [`docs/REFACTOR_PLAN.md`](docs/REFACTOR_PLAN.md).
+- **Tam Takvim Tarihli Beklenti Kartları:** Zam/indirim kartlarında belirsiz ifadeler yerine net takvim tarihi (`15 Aralık Salı gecesi`, `16 Aralık Çarşamba 00:01`), geçmiş tarih/SEO başlık filtresi ve geçerliliği süren tutar/tarih koruması.
+- **Konum ve Bildirim İyileştirmeleri:** İlk kurulumda GPS'ten otomatik il tespiti düzeltildi; varsayılan 3 il aboneliği kaldırılarak yalnızca kullanıcının seçtiği iller için bildirim gönderilmesi sağlandı.
+- **AdMob & UMP:** Banner reklam ve 6 tetiklemede bir geçiş reklamı politikası; UMP gizlilik rızası akışı.
+- **Veri & Altyapı Dayanıklılığı:** Yakıt bazlı sapma koruması (benzin/motorin %10, LPG %25), `tcmb.gov.tr` hızlı geçme koruması ve harici `cron-job.org` tetikleme desteği.
 
 ## Ekran görüntüleri
 
