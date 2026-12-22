@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Yakıt Radar — Google Play'den Ücretsiz İndir</title>
+  <meta name="description" content="81 il güncel benzin, motorin ve LPG pompa fiyatları ve zam/indirim gelmeden anlık bildirimler." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Yakıt Radar — Google Play'de Yayında" />
+  <meta property="og:description" content="81 il güncel akaryakıt fiyatları ve zam/indirim gelmeden anlık bildirimler." />
+  <meta property="og:image" content="https://ekremtezcansaridag.github.io/YakitRadar/yakit-radar-brand.png" />
+  <meta property="og:url" content="https://ekremtezcansaridag.github.io/YakitRadar/indir/" />
+  <style>
+    :root {
+      --bg: #050507;
+      --surface: #111216;
+      --border: #24262e;
+      --text: #f5f6fa;
+      --muted: #a1a6b4;
+      --accent: #f5b400;
+      --green: #16a34a;
+      --green-hover: #15803d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      background: radial-gradient(circle at top, #181a22 0%, var(--bg) 65%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    .card {
+      width: 100%;
+      max-width: 24rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 1.25rem;
+      padding: 2rem 1.5rem;
+      text-align: center;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+    }
+    .logo {
+      width: 84px;
+      height: 84px;
+      border-radius: 1.25rem;
+      object-fit: cover;
+      margin: 0 auto 1rem;
+      display: block;
+      border: 1px solid var(--border);
+    }
+    h1 {
+      margin: 0 0 0.4rem;
+      font-size: 1.5rem;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin: 0 0 1.4rem;
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.45;
+    }
+    .features {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 1.6rem;
+      text-align: left;
+      font-size: 0.9rem;
+      color: #d6dae4;
+    }
+    .features li {
+      padding: 0.35rem 0;
+      display: flex;
+      gap: 0.55rem;
+      align-items: flex-start;
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 0.95rem 1.25rem;
+      border-radius: 0.85rem;
+      background: var(--green);
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 1rem;
+      transition: background 0.15s ease;
+    }
+    .btn:hover, .btn:active {
+      background: var(--green-hover);
+    }
+    .fallback {
+      display: inline-block;
+      margin-top: 0.95rem;
+      color: var(--muted);
+      font-size: 0.85rem;
+      text-decoration: underline;
+    }
+    .note {
+      margin-top: 1.2rem;
+      font-size: 0.78rem;
+      color: #7c8191;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="../yakit-radar-brand.png" alt="Yakıt Radar" />
+    <h1>Yakıt Radar</h1>
+    <p class="subtitle">81 il güncel akaryakıt fiyatları ve zam/indirim gelmeden anlık bildirimler.</p>
+
+    <ul class="features">
+      <li><span>⛽</span><span>81 il güncel Benzin, Motorin ve LPG pompa fiyatları</span></li>
+      <li><span>🔔</span><span>Net tarihli zam &amp; indirim beklenti bildirimleri</span></li>
+      <li><span>🚗</span><span>Aracım sekmesiyle yakıt alımı ve tüketim takibi</span></li>
+    </ul>
+
+    <a
+      id="store-btn"
+      class="btn"
+      href="https://play.google.com/store/apps/details?id=com.yakitradar.app"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      Google Play'den Ücretsiz İndir
+    </a>
+
+    <a
+      id="intent-btn"
+      class="fallback"
+      href="https://play.google.com/store/apps/details?id=com.yakitradar.app"
+    >
+      Play Store uygulamasında doğrudan aç
+    </a>
+
+    <p class="note">
+      Uygulama doğrudan açılmazsa sağ üstteki <strong>⋮</strong> menüsünden
+      <strong>"Harici tarayıcıda aç"</strong> seçeneğine dokunabilirsiniz.
+    </p>
+  </main>
+
+  <script>
+    (function () {
+      var webUrl = "https://play.google.com/store/apps/details?id=com.yakitradar.app";
+      var intentUrl =
+        "intent://details?id=com.yakitradar.app#Intent;scheme=market;package=com.android.vending;" +
+        "S.browser_fallback_url=" + encodeURIComponent(webUrl) + ";end";
+      var isAndroid = /Android/i.test(navigator.userAgent || "");
+      var intentBtn = document.getElementById("intent-btn");
+
+      if (isAndroid && intentBtn) {
+        intentBtn.setAttribute("href", intentUrl);
+      }
+    })();
+  </script>
+</body>
+</html>
