@@ -136,6 +136,13 @@ def should_notify_expected_change(
     if is_single_source_low_confidence_signal(market_row, signal_entry):
         return False
 
+    timing_norm = str(signal_entry.get("timing") or "").strip().lower()
+    if timing_norm and any(
+        marker in timing_norm
+        for marker in ("tarih bekleniyor", "yakında", "yakinda", "belirsiz", "gündemde değişim yok", "gundemde degisim yok")
+    ):
+        return False
+
     return True
 
 

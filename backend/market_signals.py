@@ -1453,6 +1453,31 @@ def build_market_signal(price_changes=None, previous_price_memory=None, previous
         previous_signals,
         calculated_at,
     )
+    for item in fuel_signals:
+        if item.get("direction") in {"increase", "decrease"} and (
+            not item.get("timing")
+            or "tarih bekleniyor" in str(item.get("timing") or "").lower()
+            or "yakında" in str(item.get("timing") or "").lower()
+            or "yakinda" in str(item.get("timing") or "").lower()
+        ):
+            item["direction"] = "neutral"
+            item["confidence"] = DEFAULT_CONFIDENCE
+            item["score"] = 0
+            item["label"] = "notr"
+            item["expected_amount"] = 0.0
+            item["expected_amount_tl"] = None
+            item["expected_price"] = None
+            item["timing"] = DEFAULT_TIMING
+            item["effective_at"] = None
+
+    direction = derive_overall_direction(fuel_signals)
+    if direction == "neutral":
+        score = 0
+        confidence = DEFAULT_CONFIDENCE
+        if ai_result:
+            ai_result["direction"] = "neutral"
+            ai_result["timing"] = DEFAULT_TIMING
+
     active_signal = next((item for item in fuel_signals if item.get("direction") != "neutral"), None)
     if ai_result and active_signal is not None:
         ai_result["timing"] = active_signal["timing"]
