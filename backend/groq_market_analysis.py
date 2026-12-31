@@ -193,8 +193,55 @@ RE_LIRA_KURUS_WRITTEN = re.compile(
     re.IGNORECASE,
 )
 RE_LIRA_KURUS = re.compile(
-    r"(?P<lira>\d{1,2})\s+lira\s+(?P<kurus>\d{1,2})\s+kurus(?:luk|lugü|lüğü)?",
+    r"(?P<lira>\d{1,2})\s+(?:lira|tl)\s+(?P<kurus>\d{1,2})\s+kurus(?:luk|lugu|lugü|lüğü)?",
     re.IGNORECASE,
+)
+RE_CUMULATIVE_AMOUNT = re.compile(
+    r"\b(?:"
+    r"(?:\d+|iki|uc|dort|bes|alti|yedi)\s+gunde"
+    r"|son\s+(?:\d+|iki|uc|dort|bes|bir)\s+(?:gunde|haftada|ayda)"
+    r"|toplam(?:da)?"
+    r"|cifte\s+indirim(?:le|de)?\s+toplam"
+    r")\b",
+    re.IGNORECASE,
+)
+AMOUNT_ALREADY_APPLIED_MARKERS = (
+    "geldi",
+    "yansidi",
+    "degisti",
+    "uygulandi",
+    "yapildi",
+    "gerceklesti",
+    "yururluge girdi",
+    "sonrasi",
+    "zamlandi",
+    "ucuzladi",
+    "indirime gitti",
+)
+AMOUNT_FUTURE_MARKERS = (
+    "geliyor",
+    "gelecek",
+    "bekleniyor",
+    "beklentisi",
+    "ongoruluyor",
+    "gundemde",
+    "yansiyacak",
+    "degisecek",
+    "yapilacak",
+    "uygulanacak",
+    "yururluge girecek",
+    "yolda",
+    "bu gece",
+    "yarindan",
+    "yarin",
+    "itibaren",
+    "gecerli",
+    "daha indirim",
+    "daha zam",
+    "ikinci indirim",
+    "ikinci zam",
+    "yeni indirim",
+    "yeni zam",
 )
 RE_KURUS_ONLY = re.compile(
     r"(?P<kurus>\d{1,2})\s+kurus(?:luk|lugü|lüğü)?",
@@ -228,12 +275,12 @@ def normalize_extraction_text(value: str) -> str:
         "Ç": "c",
         "ç": "c",
     }
-    normalized = str(value or "").lower()
+    normalized = str(value or "")
 
     for source, target in replacements.items():
         normalized = normalized.replace(source, target)
 
-    return normalized
+    return normalized.lower().replace("\u0307", "")
 
 
 def parse_numeric_token(token: str) -> float | None:
@@ -514,6 +561,80 @@ def signed_amount_tl(amount_tl: float, direction: str) -> float | None:
     return None
 
 
+def _sentence_bounds(normalized_text: str, start: int, end: int) -> tuple[int, int]:
+    sent_start = 0
+    for sep in (". ", "!", "?", "\n"):
+        idx = normalized_text.rfind(sep, 0, start)
+        if idx >= 0:
+            sent_start = max(sent_start, idx + len(sep))
+
+    sent_end = len(normalized_text)
+    for sep in (". ", "!", "?", "\n"):
+        idx = normalized_text.find(sep, end)
+        if idx >= 0:
+            sent_end = min(sent_end, idx)
+
+    return sent_start, sent_end
+
+
+def _subclause_bounds(normalized_text: str, start: int, end: int) -> tuple[int, int]:
+    sent_start, sent_end = _sentence_bounds(normalized_text, start, end)
+    sub_start = sent_start
+    for sep in (":", ";", " — ", " - "):
+        idx = normalized_text.rfind(sep, sent_start, start)
+        if idx >= 0:
+            sub_start = max(sub_start, idx + len(sep))
+
+    comma_left = _list_comma_left(normalized_text, start)
+    if comma_left >= sent_start:
+        sub_start = max(sub_start, comma_left + 1)
+
+    sub_end = sent_end
+    for sep in (":", ";", " — ", " - "):
+        idx = normalized_text.find(sep, end, sent_end)
+        if idx >= 0:
+            sub_end = min(sub_end, idx)
+
+    comma_right = _list_comma_right(normalized_text, end)
+    if comma_right != -1 and comma_right < sub_end:
+        sub_end = comma_right
+
+    return sub_start, sub_end
+
+
+def _contains_any_marker(text: str, markers: tuple[str, ...]) -> bool:
+    return any(re.search(rf"\b{re.escape(marker)}\b", text) for marker in markers)
+
+
+def is_cumulative_amount_context(normalized_text: str, start: int, end: int) -> bool:
+    sent_start, sent_end = _sentence_bounds(normalized_text, start, end)
+    return bool(RE_CUMULATIVE_AMOUNT.search(normalized_text[sent_start:sent_end]))
+
+
+def is_already_applied_amount_context(normalized_text: str, start: int, end: int) -> bool:
+    sub_start, sub_end = _subclause_bounds(normalized_text, start, end)
+    subclause = normalized_text[sub_start:sub_end]
+    sub_has_future = _contains_any_marker(subclause, AMOUNT_FUTURE_MARKERS)
+    sub_has_applied = _contains_any_marker(subclause, AMOUNT_ALREADY_APPLIED_MARKERS)
+
+    if sub_has_future:
+        return False
+    if sub_has_applied:
+        return True
+
+    sent_start, sent_end = _sentence_bounds(normalized_text, start, end)
+    sentence = normalized_text[sent_start:sent_end]
+    if _contains_any_marker(sentence, AMOUNT_FUTURE_MARKERS):
+        return False
+    return _contains_any_marker(sentence, AMOUNT_ALREADY_APPLIED_MARKERS)
+
+
+def is_non_upcoming_amount_context(normalized_text: str, start: int, end: int) -> bool:
+    return is_cumulative_amount_context(normalized_text, start, end) or is_already_applied_amount_context(
+        normalized_text, start, end
+    )
+
+
 def extract_price_amounts(text: str, normalize_text_fn=None) -> list[dict[str, Any]]:
     """Extract fuel-linked TL/litre amounts from a single text block."""
     if not text or not str(text).strip():
@@ -528,6 +649,9 @@ def extract_price_amounts(text: str, normalize_text_fn=None) -> list[dict[str, A
 
     def register(amount: float, start: int, end: int) -> None:
         if not within_amount_limit(amount):
+            return
+
+        if is_non_upcoming_amount_context(normalized, start, end):
             return
 
         fuel, fuel_position = find_fuel_for_amount(normalized, start, end)
@@ -747,6 +871,8 @@ def aggregate_news_amount_extractions(
     buckets: dict[tuple[str, str], list[float]] = {}
 
     for item in news_items:
+        if item.get("bu_gece_already_applied"):
+            continue
         for entry in item.get("extracted_amounts") or []:
             fuel = entry.get("fuel")
             direction = entry.get("direction")
@@ -775,6 +901,7 @@ def aggregate_news_amount_extractions(
                 "direction": direction,
                 "amount_tl": majority_amount,
                 "signed_amount_tl": signed_amount_tl(majority_amount, direction),
+                "candidate_amounts_tl": sorted(counter.keys()),
                 "source_disagreement": source_disagreement,
             }
         )
@@ -805,6 +932,17 @@ def reconcile_expected_amount(
         for entry in candidates
         if entry.get("signed_amount_tl") is not None
     }
+    candidate_magnitudes: set[float] = set()
+    for entry in candidates:
+        if entry.get("amount_tl") is not None:
+            candidate_magnitudes.add(round(abs(float(entry["amount_tl"])), 2))
+        elif entry.get("signed_amount_tl") is not None:
+            candidate_magnitudes.add(round(abs(float(entry["signed_amount_tl"])), 2))
+        for raw_candidate in entry.get("candidate_amounts_tl") or []:
+            try:
+                candidate_magnitudes.add(round(abs(float(raw_candidate)), 2))
+            except (TypeError, ValueError):
+                continue
 
     parsed_groq = parse_expected_amount_tl(groq_amount)
 
@@ -817,13 +955,16 @@ def reconcile_expected_amount(
             groq_signed = -groq_signed
 
         groq_signed = round(groq_signed, 2)
+        groq_mag = round(abs(groq_signed), 2)
 
         if groq_signed in allowed_signed:
             return groq_signed
 
-        for entry in candidates:
-            if round(float(entry["amount_tl"]), 2) == round(abs(groq_signed), 2):
-                return round(float(entry["signed_amount_tl"]), 2)
+        if groq_mag in candidate_magnitudes:
+            return signed_amount_tl(groq_mag, direction)
+
+        if any(abs(groq_mag - mag) <= 0.05 for mag in candidate_magnitudes):
+            return signed_amount_tl(groq_mag, direction)
 
         return None
 
@@ -1194,15 +1335,19 @@ def enrich_news_item(item: dict[str, Any], now: datetime, normalize_text_fn) -> 
         published_at,
         now,
     )
-    enriched["extracted_amounts"] = extract_price_amounts_from_fields(
-        title,
-        item.get("summary"),
-        item.get("description"),
-        normalize_text_fn,
-        item.get("article_text"),
-    )
+    if enriched["bu_gece_already_applied"]:
+        enriched["extracted_amounts"] = []
+        enriched["amount_extraction_notes"] = ["bu_gece_zaten_uygulandi"]
+    else:
+        enriched["extracted_amounts"] = extract_price_amounts_from_fields(
+            title,
+            item.get("summary"),
+            item.get("description"),
+            normalize_text_fn,
+            item.get("article_text"),
+        )
 
-    if not enriched["extracted_amounts"]:
+    if not enriched["extracted_amounts"] and not enriched["bu_gece_already_applied"]:
         reasons = explain_empty_extracted_amounts(
             title,
             item.get("summary"),

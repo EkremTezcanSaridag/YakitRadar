@@ -22,6 +22,7 @@ NEWS_TEXT_FIELDS = (
 )
 
 NEWS_ANALYSIS_KEYS = ("direction", "score", "summary")
+GROQ_DROP_NEWS_FIELDS = ("url", "link", "normalized_title", "amount_extraction_notes")
 
 
 def trim_text(value: Any, max_chars: int = GROQ_MAX_TEXT_FIELD_CHARS) -> Any:
@@ -38,7 +39,10 @@ def trim_text(value: Any, max_chars: int = GROQ_MAX_TEXT_FIELD_CHARS) -> Any:
 
 
 def trim_news_entry(entry: dict[str, Any], max_field_chars: int) -> dict[str, Any]:
-    trimmed = dict(entry)
+    trimmed = {key: value for key, value in entry.items() if key not in GROQ_DROP_NEWS_FIELDS}
+
+    if trimmed.get("summary") and trimmed.get("description") == trimmed.get("summary"):
+        trimmed.pop("description", None)
 
     for field in NEWS_TEXT_FIELDS:
         if field in trimmed:
