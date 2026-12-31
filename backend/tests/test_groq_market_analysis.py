@@ -820,3 +820,114 @@ class TestNonUpcomingAmountFiltering:
         assert "normalized_title" not in limited["news"][0]
         assert "amount_extraction_notes" not in limited["news"][0]
         assert "description" not in limited["news"][0]
+
+
+class TestSuppressAlreadyRealizedSameDaySignals:
+    def test_suppresses_signal_when_matching_discount_just_hit_pumps_today(self):
+        from groq_market_analysis import suppress_already_realized_fuel_signals
+
+        now = datetime(2027, 1, 1, 1, 14, tzinfo=IST)
+        signals = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "confidence": "medium",
+                "score": 85,
+                "label": "indirim baskisi",
+                "expected_amount": -1.8,
+                "expected_amount_tl": -1.8,
+                "current_price": 86.2,
+                "expected_price": 84.4,
+                "timing": "2 Ocak Cumartesi",
+                "effective_at": "2027-01-02T00:00:00+03:00",
+            }
+        ]
+        price_items = [
+            {"fuel": "Motorin", "direction": "decrease", "city_count": 81, "average_diff": -1.66}
+        ]
+        news_items = [
+            {
+                "title": "Motorine 1,67 TL indirim",
+                "published_at_parsed": datetime(2027, 1, 1, 0, 4, tzinfo=IST),
+                "bu_gece_already_applied": False,
+            },
+            {
+                "title": "Motorine yarından geçerli 1,80 lira indirim bekleniyor",
+                "published_at_parsed": datetime(2026, 12, 31, 15, 8, tzinfo=IST),
+                "bu_gece_already_applied": False,
+            },
+        ]
+
+        result = suppress_already_realized_fuel_signals(signals, price_items, [], news_items, now)
+
+        assert result[0]["direction"] == "neutral"
+        assert result[0]["expected_amount_tl"] is None
+        assert result[0]["timing"] == "Gündemde değişim yok"
+
+    def test_keeps_distinct_second_discount_announced_today_for_tomorrow(self):
+        from groq_market_analysis import suppress_already_realized_fuel_signals
+
+        now = datetime(2026, 12, 31, 16, 0, tzinfo=IST)
+        signals = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "confidence": "medium",
+                "score": 85,
+                "label": "indirim baskisi",
+                "expected_amount": -1.8,
+                "expected_amount_tl": -1.8,
+                "current_price": 87.86,
+                "expected_price": 86.06,
+                "timing": "1 Ocak Cuma",
+                "effective_at": "2027-01-01T00:00:00+03:00",
+            }
+        ]
+        price_items = [
+            {"fuel": "Motorin", "direction": "decrease", "city_count": 81, "average_diff": -3.16}
+        ]
+        news_items = [
+            {
+                "title": "Motorine yarından geçerli 1,80 lira indirim bekleniyor",
+                "published_at_parsed": datetime(2026, 12, 31, 15, 8, tzinfo=IST),
+                "bu_gece_already_applied": False,
+            },
+        ]
+
+        result = suppress_already_realized_fuel_signals(signals, price_items, [], news_items, now)
+
+        assert result[0]["direction"] == "decrease"
+        assert result[0]["expected_amount_tl"] == -1.8
+
+    def test_keeps_same_size_follow_up_when_today_article_explicitly_targets_tomorrow(self):
+        from groq_market_analysis import suppress_already_realized_fuel_signals
+
+        now = datetime(2027, 1, 1, 15, 0, tzinfo=IST)
+        signals = [
+            {
+                "fuel": "Motorin",
+                "direction": "decrease",
+                "confidence": "medium",
+                "score": 85,
+                "label": "indirim baskisi",
+                "expected_amount": -1.7,
+                "expected_amount_tl": -1.7,
+                "timing": "2 Ocak Cumartesi",
+                "effective_at": "2027-01-02T00:00:00+03:00",
+            }
+        ]
+        gecmis_trend = [
+            {"date": "2027-01-01", "motorin_change_tl": -1.66, "benzin_change_tl": 0.22, "lpg_change_tl": 0.0}
+        ]
+        news_items = [
+            {
+                "title": "Motorine yarından itibaren 1,70 TL yeni indirim geliyor",
+                "published_at_parsed": datetime(2027, 1, 1, 14, 0, tzinfo=IST),
+                "bu_gece_already_applied": False,
+            },
+        ]
+
+        result = suppress_already_realized_fuel_signals(signals, [], gecmis_trend, news_items, now)
+
+        assert result[0]["direction"] == "decrease"
+        assert result[0]["expected_amount_tl"] == -1.7

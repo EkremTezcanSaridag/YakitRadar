@@ -1992,3 +1992,140 @@ def carry_forward_unresolved_timing(
         updated.append(copy)
 
     return updated
+
+
+def _has_fresh_future_news_for_fuel(
+    fuel: str,
+    direction: str,
+    news_items: list[dict[str, Any]] | None,
+    reference_time: datetime,
+) -> bool:
+    """True if a non-question article published today explicitly targets a future date > today."""
+    if not news_items:
+        return False
+
+    now_local = _to_istanbul_datetime(reference_time)
+    today = now_local.date()
+    dir_hints = INCREASE_HINTS if direction == "increase" else DECREASE_HINTS
+
+    for item in news_items:
+        if not isinstance(item, dict) or item.get("bu_gece_already_applied"):
+            continue
+        published_at = _parse_news_published_at(item)
+        if published_at is None or published_at.date() != today:
+            continue
+
+        raw_title = str(item.get("title") or "").strip()
+        if not raw_title or "?" in raw_title:
+            continue
+
+        norm_title = normalize_extraction_text(item.get("normalized_title") or raw_title)
+        title_fuels = {mentioned for _, mentioned in iter_fuel_mentions(norm_title)}
+        if fuel not in title_fuels:
+            continue
+
+        combined = " ".join(
+            str(part)
+            for part in (raw_title, item.get("summary"), item.get("description"), item.get("article_text"))
+            if part
+        )
+        norm_combined = normalize_extraction_text(combined)
+        if not any(hint in norm_combined for hint in dir_hints):
+            continue
+
+        candidate = _extract_candidate_timing_from_text(combined, published_at, now_local, published_at)
+        if candidate is not None:
+            _label, effective_dt = candidate
+            if effective_dt.date() > today:
+                return True
+
+    return False
+
+
+def suppress_already_realized_fuel_signals(
+    fuel_signals: list[dict[str, Any]],
+    price_items: list[dict[str, Any]] | None,
+    gecmis_trend: list[dict[str, Any]] | None,
+    news_items: list[dict[str, Any]] | None,
+    reference_time: datetime,
+    *,
+    min_actual_change_tl: float = 0.50,
+    min_city_count: int = 5,
+    tolerance_tl: float = 0.75,
+    tolerance_ratio: float = 0.35,
+) -> list[dict[str, Any]]:
+    """Suppress directional fuel signals whose matching pump change already landed today."""
+    if not fuel_signals:
+        return fuel_signals
+
+    now_local = _to_istanbul_datetime(reference_time)
+    today_str = now_local.strftime("%Y-%m-%d")
+
+    realized_today: dict[str, tuple[str, float]] = {}
+
+    for item in price_items or []:
+        if not isinstance(item, dict):
+            continue
+        fuel = normalize_signal_fuel(item.get("fuel"))
+        direction = normalize_signal_direction(item.get("direction"))
+        city_count = int(item.get("city_count") or 0)
+        try:
+            avg_diff = abs(float(item.get("average_diff") or 0.0))
+        except (TypeError, ValueError):
+            avg_diff = 0.0
+
+        if fuel and direction in {"increase", "decrease"} and city_count >= min_city_count and avg_diff >= min_actual_change_tl:
+            realized_today[fuel] = (direction, round(avg_diff, 2))
+
+    gecmis_field_to_fuel = (
+        ("benzin_change_tl", "Benzin"),
+        ("motorin_change_tl", "Motorin"),
+        ("lpg_change_tl", "LPG"),
+    )
+    for row in gecmis_trend or []:
+        if not isinstance(row, dict) or str(row.get("date") or "") != today_str:
+            continue
+        for field, fuel in gecmis_field_to_fuel:
+            if fuel in realized_today:
+                continue
+            raw_val = row.get(field)
+            if raw_val is None:
+                continue
+            try:
+                change = float(raw_val)
+            except (TypeError, ValueError):
+                continue
+            if abs(change) >= min_actual_change_tl:
+                realized_today[fuel] = ("increase" if change > 0 else "decrease", round(abs(change), 2))
+
+    if not realized_today:
+        return fuel_signals
+
+    updated: list[dict[str, Any]] = []
+    for signal in fuel_signals:
+        copy = dict(signal)
+        fuel = copy.get("fuel")
+        direction = copy.get("direction")
+
+        if fuel in realized_today and direction in {"increase", "decrease"}:
+            realized_dir, actual_abs = realized_today[fuel]
+            if realized_dir == direction:
+                expected_abs = _signal_amount_abs(copy)
+                within_tol = (
+                    expected_abs is None
+                    or abs(actual_abs - expected_abs) <= max(tolerance_tl, expected_abs * tolerance_ratio)
+                )
+                if within_tol and not _has_fresh_future_news_for_fuel(fuel, direction, news_items, now_local):
+                    copy["direction"] = "neutral"
+                    copy["confidence"] = DEFAULT_CONFIDENCE
+                    copy["score"] = 0
+                    copy["label"] = "notr"
+                    copy["expected_amount"] = 0.0
+                    copy["expected_amount_tl"] = None
+                    copy["expected_price"] = None
+                    copy["timing"] = DEFAULT_TIMING
+                    copy["effective_at"] = None
+
+        updated.append(copy)
+
+    return updated

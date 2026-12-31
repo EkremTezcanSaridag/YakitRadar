@@ -38,6 +38,7 @@ from groq_market_analysis import (
     resolve_candidate_timing,
     resolve_market_summary,
     strip_news_title_source_suffix,
+    suppress_already_realized_fuel_signals,
 )
 from groq_payload_limits import (
     GROQ_MAX_NEWS_ITEMS,
@@ -1460,6 +1461,13 @@ def build_market_signal(price_changes=None, previous_price_memory=None, previous
     fuel_signals = carry_forward_unresolved_timing(
         fuel_signals,
         previous_signals,
+        calculated_at,
+    )
+    fuel_signals = suppress_already_realized_fuel_signals(
+        fuel_signals,
+        price_analysis.get("items"),
+        gecmis_trend,
+        news_items,
         calculated_at,
     )
     for item in fuel_signals:
