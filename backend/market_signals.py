@@ -94,6 +94,10 @@ NEWS_FEEDS = [
         "url": "https://news.google.com/rss/search?q=benzine%20indirim%20OR%20zam%20when%3A2d&hl=tr&gl=TR&ceid=TR:tr",
     },
     {
+        "name": "LPG Haberleri",
+        "url": "https://news.google.com/rss/search?q=(lpg%20OR%20otogaz%20OR%20otogaza)%20(indirim%20OR%20zam)%20when%3A2d&hl=tr&gl=TR&ceid=TR:tr",
+    },
+    {
         "name": "Brent Petrol Haberleri",
         "url": "https://news.google.com/rss/search?q=brent%20petrol%20dolar%20akaryak%C4%B1t%20when%3A2d&hl=tr&gl=TR&ceid=TR:tr",
     },
