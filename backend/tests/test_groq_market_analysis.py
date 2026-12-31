@@ -665,3 +665,158 @@ class TestCarryForwardUnresolvedTiming:
 
         assert motorin["timing"] == "15 Aralık Salı gecesi"
         assert motorin["effective_at"] == datetime(2026, 12, 16, 0, 0, tzinfo=IST).isoformat()
+
+
+class TestNonUpcomingAmountFiltering:
+    @pytest.mark.parametrize(
+        "headline",
+        [
+            "Motorine 3,10 TL indirim: Alanya'da fiyatlar değişti",
+            "Akaryakıtta Yılın Son Sürprizi: Motorine 3,26 TL İndirim Geldi",
+            "Motorine 2 günde 5 lira indirim",
+            "Motorine Yeni Yıl İndirimi! İki Günde 5 TL 6 Kuruşluk Düşüş Bekleniyor",
+            "Motorine toplamda 5 TL indirim yapıldı",
+        ],
+    )
+    def test_skips_already_applied_and_cumulative_amounts(self, headline):
+        assert extract_price_amounts(headline, normalize_text) == []
+
+    def test_keeps_upcoming_clause_when_earlier_clause_already_applied(self):
+        headline = "Motorine 3,10 TL indirim geldi: Gece yarısı 1,80 TL ikinci indirim bekleniyor"
+        extracted = extract_price_amounts(headline, normalize_text)
+        by_key = signals_by_fuel(extracted)
+
+        assert by_key == {("Motorin", "decrease"): -1.8}
+
+    @pytest.mark.parametrize(
+        "headline, expected",
+        [
+            ("Kocaeli’de motorine 1,78 TL indirim geliyor!", -1.78),
+            ("Motorine yarından geçerli 1,80 lira indirim bekleniyor", -1.8),
+            ("Motorine 1,80 lira daha indirim geliyor", -1.8),
+        ],
+    )
+    def test_extracts_real_upcoming_second_discount(self, headline, expected):
+        extracted = extract_price_amounts(headline, normalize_text)
+        by_key = signals_by_fuel(extracted)
+
+        assert by_key == {("Motorin", "decrease"): expected}
+
+    def test_bu_gece_already_applied_item_clears_extracted_amounts(self):
+        now = datetime(2026, 12, 31, 12, 0, tzinfo=IST)
+        published = datetime(2026, 12, 30, 18, 0, tzinfo=IST)
+        item = {
+            "title": "Bu gece motorine 3,26 TL indirim geliyor",
+            "published_at_parsed": published,
+        }
+        enriched = enrich_news_item(item, now, normalize_text)
+
+        assert enriched["bu_gece_already_applied"] is True
+        assert enriched["extracted_amounts"] == []
+
+    def test_reconcile_accepts_groq_corroborated_candidate_and_rejects_hallucination(self):
+        news_items = [
+            {
+                "title": "Kocaeli’de motorine 1,78 TL indirim geliyor!",
+                "extracted_amounts": extract_price_amounts(
+                    "Kocaeli’de motorine 1,78 TL indirim geliyor!", normalize_text
+                ),
+            },
+            {
+                "title": "Motorine yarından geçerli 1,80 lira indirim bekleniyor",
+                "extracted_amounts": extract_price_amounts(
+                    "Motorine yarından geçerli 1,80 lira indirim bekleniyor", normalize_text
+                ),
+            },
+            {
+                "title": "Motorine 1,80 lira daha indirim geliyor",
+                "extracted_amounts": extract_price_amounts(
+                    "Motorine 1,80 lira daha indirim geliyor", normalize_text
+                ),
+            },
+            {
+                "title": "Motorine 3,10 TL indirim: Alanya'da fiyatlar değişti",
+                "extracted_amounts": extract_price_amounts(
+                    "Motorine 3,10 TL indirim: Alanya'da fiyatlar değişti", normalize_text
+                ),
+            },
+            {
+                "title": "Motorine 2 günde 5 lira indirim",
+                "extracted_amounts": extract_price_amounts(
+                    "Motorine 2 günde 5 lira indirim", normalize_text
+                ),
+            },
+        ]
+        aggregated, disagreed = aggregate_news_amount_extractions(news_items)
+        assert disagreed is True
+        assert aggregated[0]["amount_tl"] == 1.8
+        assert aggregated[0]["candidate_amounts_tl"] == [1.78, 1.8]
+
+        parsed_ok = {
+            "signals": [
+                {
+                    "fuel": "Motorin",
+                    "direction": "decrease",
+                    "expected_amount_tl": 1.78,
+                    "reason": "İşte Kocaeli",
+                }
+            ]
+        }
+        signals_ok = parse_groq_fuel_signals(
+            parsed_ok,
+            {"Benzin": 79.06, "Motorin": 87.86, "LPG": 47.08},
+            aggregated,
+        )
+        motorin_ok = next(s for s in signals_ok if s["fuel"] == "Motorin")
+        assert motorin_ok["expected_amount_tl"] == -1.78
+
+        parsed_hallucinated = {
+            "signals": [
+                {
+                    "fuel": "Motorin",
+                    "direction": "decrease",
+                    "expected_amount_tl": 3.1,
+                    "reason": "eski haber",
+                }
+            ]
+        }
+        signals_bad = parse_groq_fuel_signals(
+            parsed_hallucinated,
+            {"Benzin": 79.06, "Motorin": 87.86, "LPG": 47.08},
+            aggregated,
+        )
+        motorin_bad = next(s for s in signals_bad if s["fuel"] == "Motorin")
+        assert motorin_bad["expected_amount_tl"] is None
+
+    def test_extract_news_price_mentions_skips_cumulative_and_applied(self):
+        from market_signals import extract_news_price_mentions
+
+        assert extract_news_price_mentions("Motorine 2 günde 5 lira indirim") == []
+        assert extract_news_price_mentions("Motorine 3,10 TL indirim: Alanya'da fiyatlar değişti") == []
+        mentions = extract_news_price_mentions("Motorine 1,80 lira daha indirim geliyor")
+        assert mentions and mentions[0]["display"] == "-1,80 TL İndirim"
+
+    def test_groq_payload_strips_bloat_fields_to_fit_more_news(self):
+        from groq_payload_limits import limit_groq_analysis_payload
+
+        payload = {
+            "news": [
+                {
+                    "title": f"Motorine 1,80 TL indirim bekleniyor #{i}",
+                    "source": "Kaynak",
+                    "url": "https://news.google.com/rss/articles/" + ("A" * 240),
+                    "normalized_title": f"motorine 1,80 tl indirim bekleniyor #{i}",
+                    "summary": f"Motorine 1,80 TL indirim bekleniyor #{i} Kaynak",
+                    "description": f"Motorine 1,80 TL indirim bekleniyor #{i} Kaynak",
+                    "amount_extraction_notes": ["title:tutar_kaliplari_yok", "article_text:bos"],
+                }
+                for i in range(20)
+            ]
+        }
+        limited, stats = limit_groq_analysis_payload(payload)
+
+        assert stats["news_items"] == 20
+        assert "url" not in limited["news"][0]
+        assert "normalized_title" not in limited["news"][0]
+        assert "amount_extraction_notes" not in limited["news"][0]
+        assert "description" not in limited["news"][0]

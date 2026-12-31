@@ -33,6 +33,7 @@ from groq_market_analysis import (
     extract_price_amounts_from_fields,
     format_gecmis_trend,
     format_turkish_calendar_date,
+    is_non_upcoming_amount_context,
     parse_groq_fuel_signals,
     resolve_candidate_timing,
     resolve_market_summary,
@@ -457,12 +458,12 @@ def normalize_text(value):
         "Ç": "c",
         "ç": "c",
     }
-    normalized = str(value or "").lower()
+    normalized = str(value or "")
 
     for source, target in replacements.items():
         normalized = normalized.replace(source, target)
 
-    return normalized
+    return normalized.lower().replace("\u0307", "")
 
 
 def parse_rss_date(value):
@@ -514,8 +515,16 @@ def extract_news_price_mentions(*values):
 
     for value in values:
         text = clean_news_text(value)
+        normalized_text = normalize_text(text)
 
         for match in NEWS_PRICE_PATTERN.finditer(text):
+            if is_non_upcoming_amount_context(
+                normalized_text,
+                min(match.start(), len(normalized_text)),
+                min(match.end(), len(normalized_text)),
+            ):
+                continue
+
             raw_num = match.group(1).replace(".", ",")
             try:
                 num_val = float(raw_num.replace(",", "."))
@@ -1474,9 +1483,17 @@ def build_market_signal(price_changes=None, previous_price_memory=None, previous
     if direction == "neutral":
         score = 0
         confidence = DEFAULT_CONFIDENCE
+        ai_summary = resolve_market_summary(None, fuel_signals)
         if ai_result:
             ai_result["direction"] = "neutral"
             ai_result["timing"] = DEFAULT_TIMING
+            ai_result["summary"] = ai_summary
+    elif ai_summary and "(tutar belirsiz)" in ai_summary.lower():
+        rebuilt_summary = resolve_market_summary(ai_summary, fuel_signals)
+        if rebuilt_summary != ai_summary:
+            ai_summary = rebuilt_summary
+            if ai_result:
+                ai_result["summary"] = ai_summary
 
     active_signal = next((item for item in fuel_signals if item.get("direction") != "neutral"), None)
     if ai_result and active_signal is not None:
