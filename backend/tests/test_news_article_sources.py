@@ -36,7 +36,14 @@ class TestPublisherRssConstant:
     def test_only_working_feeds_listed(self):
         names = {entry["name"] for entry in PUBLISHER_RSS_FEEDS}
 
-        assert names == {"Ekonomim Ekonomi", "Haberturk Ekonomi"}
+        assert names == {
+            "Ekonomim Ekonomi",
+            "Haberturk Ekonomi",
+            "Sabah Ekonomi",
+            "Karar Ekonomi",
+            "CNNTurk Ekonomi",
+            "Dunya Ekonomi",
+        }
 
     def test_removed_unreliable_sources(self):
         urls = " ".join(entry["url"] for entry in PUBLISHER_RSS_FEEDS)
@@ -155,3 +162,71 @@ class TestArticleFetchBudget:
         assert body is None
         assert status is None
         assert err == "disallowed_article_host"
+
+
+class TestSabahLeadExtractionAndPriority:
+    def test_sabah_lead_extracts_lpg_and_motorin_and_date_without_retrospective_discount(self):
+        from groq_market_analysis import infer_timing_from_news_items
+
+        sabah_item = {
+            "title": "Araç sahipleri dikkat! Akaryakıt fiyatlarında yeni değişiklik kapıda: LPG'ye 4 TL indirim bekleniyor",
+            "description": (
+                "Sektör kaynaklarından edinilen bilgilere göre motorinin litre fiyatına 5 Ocak'tan itibaren "
+                "1,66 TL zam, LPG otogaz fiyatlarına ise 4 TL indirim bekleniyor. "
+                "Motorinde 1 Ocak'ta yürürlüğe giren 1,80 TL'lik indirim tabelaya yansımıştı."
+            ),
+            "published_at_parsed": datetime(2027, 1, 2, 13, 58, tzinfo=timezone(timedelta(hours=3))),
+            "bu_gece_already_applied": False,
+        }
+        amounts = extract_price_amounts_from_fields(
+            sabah_item["title"],
+            sabah_item["description"],
+            sabah_item["description"],
+            normalize_text,
+        )
+        by_key = {(entry["fuel"], entry["direction"]): entry["signed_amount_tl"] for entry in amounts}
+
+        assert by_key == {("LPG", "decrease"): -4.0, ("Motorin", "increase"): 1.66}
+
+        now = datetime(2027, 1, 2, 21, 0, tzinfo=timezone(timedelta(hours=3)))
+        lpg_timing = infer_timing_from_news_items("LPG", [sabah_item], now, allow_general_fallback=False)
+        assert lpg_timing == ("5 Ocak Salı", datetime(2027, 1, 5, 0, 0, tzinfo=timezone(timedelta(hours=3))))
+
+    def test_publisher_rss_wins_dedupe_over_google_news_stub(self, monkeypatch):
+        from email.utils import format_datetime
+        from types import SimpleNamespace
+        from market_signals import fetch_news_items
+
+        now = datetime.now(timezone(timedelta(hours=3)))
+        title = "Araç sahipleri dikkat! LPG'ye 4 TL indirim bekleniyor"
+        xml = (
+            f"<?xml version='1.0' encoding='UTF-8'?><rss><channel><item>"
+            f"<title>{title} - Sabah</title>"
+            f"<link>https://news.google.com/rss/articles/stub</link>"
+            f"<description>{title} Sabah</description>"
+            f"<source>Sabah</source>"
+            f"<pubDate>{format_datetime(now)}</pubDate>"
+            f"</item></channel></rss>"
+        ).encode("utf-8")
+
+        monkeypatch.setattr("market_signals.make_request_with_retry", lambda *_a, **_kw: SimpleNamespace(content=xml))
+        monkeypatch.setattr(
+            "market_signals.fetch_publisher_news_items",
+            lambda _parse: [
+                {
+                    "title": title,
+                    "source": "Sabah Ekonomi",
+                    "url": "https://www.sabah.com.tr/ekonomi/test",
+                    "published_at_parsed": now,
+                    "description": "5 Ocak'tan itibaren LPG otogaz fiyatlarına 4 TL indirim bekleniyor.",
+                    "raw_description": "5 Ocak'tan itibaren LPG otogaz fiyatlarına 4 TL indirim bekleniyor.",
+                    "feed_origin": "publisher",
+                }
+            ],
+        )
+
+        items = fetch_news_items()
+
+        assert len(items) == 1
+        assert items[0]["feed_origin"] == "publisher"
+        assert "5 Ocak'tan itibaren" in (items[0]["description"] or "")

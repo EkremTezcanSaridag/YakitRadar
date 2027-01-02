@@ -34,6 +34,22 @@ PUBLISHER_RSS_FEEDS = (
         "name": "Haberturk Ekonomi",
         "url": "https://www.haberturk.com/rss/ekonomi.xml",
     },
+    {
+        "name": "Sabah Ekonomi",
+        "url": "https://www.sabah.com.tr/rss/ekonomi.xml",
+    },
+    {
+        "name": "Karar Ekonomi",
+        "url": "https://www.karar.com/service/rss.php?category=ekonomi",
+    },
+    {
+        "name": "CNNTurk Ekonomi",
+        "url": "https://www.cnnturk.com/feed/rss/ekonomi/news",
+    },
+    {
+        "name": "Dunya Ekonomi",
+        "url": "https://www.dunya.com/rss",
+    },
 )
 
 PUBLISHER_ARTICLE_FALLBACK_SOURCES = frozenset(
@@ -140,7 +156,14 @@ def extract_paragraph_text_from_html(html: str) -> str:
     return re.sub(r"\s+", " ", fallback).strip()[:4000]
 
 
-ALLOWED_ARTICLE_HOST_SUFFIXES = ("ekonomim.com", "haberturk.com")
+ALLOWED_ARTICLE_HOST_SUFFIXES = (
+    "ekonomim.com",
+    "haberturk.com",
+    "sabah.com.tr",
+    "karar.com",
+    "cnnturk.com",
+    "dunya.com",
+)
 MAX_ARTICLE_RESPONSE_BYTES = 512 * 1024
 
 
