@@ -589,6 +589,49 @@ def fetch_news_items(limit=NEWS_FETCH_LIMIT):
     items = []
     seen_titles = set()
 
+    # Fetch direct publisher feeds first so full lead descriptions win deduplication
+    # over Google News title-only stubs for the same headline.
+    for publisher_item in fetch_publisher_news_items(parse_rss_date):
+        title = strip_news_title_source_suffix(publisher_item.get("title") or "")
+        normalized_title = normalize_text(title)
+        published_at = publisher_item.get("published_at_parsed")
+
+        if not title or normalized_title in seen_titles:
+            continue
+
+        if any(blocked in normalized_title for blocked in NEWS_BLOCKED_KEYWORDS):
+            continue
+
+        clean_source = (publisher_item.get("source") or "").strip()
+
+        if is_blocked_news_source(clean_source) or not is_recent_news_item(published_at):
+            continue
+
+        clean_description = clean_news_text(publisher_item.get("description") or "")
+        normalized_combined = f"{normalized_title} {normalize_text(clean_description)}"
+
+        if not any(keyword in normalized_combined for keyword in PUBLISHER_FUEL_KEYWORDS):
+            continue
+
+        seen_titles.add(normalized_title)
+
+        items.append(
+            {
+                "title": title,
+                "source": clean_source,
+                "url": (publisher_item.get("url") or "").strip(),
+                "published_at": published_at.isoformat() if published_at else None,
+                "published_at_parsed": published_at,
+                "summary": clean_description or None,
+                "description": clean_description or None,
+                "price_mentions": extract_news_price_mentions(
+                    title,
+                    publisher_item.get("raw_description") or clean_description,
+                ),
+                "feed_origin": "publisher",
+            }
+        )
+
     for feed in NEWS_FEEDS:
         try:
             response = make_request_with_retry(
@@ -642,47 +685,6 @@ def fetch_news_items(limit=NEWS_FETCH_LIMIT):
                 )
         except Exception as error:
             print(f"Haber akisi okunamadi ({feed['name']}): {error}")
-
-    for publisher_item in fetch_publisher_news_items(parse_rss_date):
-        title = strip_news_title_source_suffix(publisher_item.get("title") or "")
-        normalized_title = normalize_text(title)
-        published_at = publisher_item.get("published_at_parsed")
-
-        if not title or normalized_title in seen_titles:
-            continue
-
-        if any(blocked in normalized_title for blocked in NEWS_BLOCKED_KEYWORDS):
-            continue
-
-        clean_source = (publisher_item.get("source") or "").strip()
-
-        if is_blocked_news_source(clean_source) or not is_recent_news_item(published_at):
-            continue
-
-        clean_description = clean_news_text(publisher_item.get("description") or "")
-        normalized_combined = f"{normalized_title} {normalize_text(clean_description)}"
-
-        if not any(keyword in normalized_combined for keyword in PUBLISHER_FUEL_KEYWORDS):
-            continue
-
-        seen_titles.add(normalized_title)
-
-        items.append(
-            {
-                "title": title,
-                "source": clean_source,
-                "url": (publisher_item.get("url") or "").strip(),
-                "published_at": published_at.isoformat() if published_at else None,
-                "published_at_parsed": published_at,
-                "summary": clean_description or None,
-                "description": clean_description or None,
-                "price_mentions": extract_news_price_mentions(
-                    title,
-                    publisher_item.get("raw_description") or clean_description,
-                ),
-                "feed_origin": "publisher",
-            }
-        )
 
     items.sort(key=lambda item: item.get("published_at") or "", reverse=True)
     return items[:limit]
@@ -1344,7 +1346,10 @@ def build_market_signal(price_changes=None, previous_price_memory=None, previous
         enrich_news_item(item, calculated_at, normalize_text)
         for item in news_items
     ]
-    primary_news_items = news_items[:GROQ_MAX_NEWS_ITEMS]
+    publisher_items = [item for item in news_items if item.get("feed_origin") == "publisher"]
+    other_items = [item for item in news_items if item.get("feed_origin") != "publisher"]
+    primary_news_items = (publisher_items[:5] + other_items)[:GROQ_MAX_NEWS_ITEMS]
+    primary_news_items.sort(key=lambda item: item.get("published_at") or "", reverse=True)
     price_analysis = merge_price_memory(summarize_price_changes(price_changes or []), previous_price_memory)
     news_analysis = score_news_items(primary_news_items)
     direction = news_analysis["direction"]

@@ -230,6 +230,9 @@ AMOUNT_RETROSPECTIVE_WINDOW_MARKERS = (
     "sonrasinda",
     "ardindan",
     "gectigimiz gunlerde",
+    "yururluge giren",
+    "yururluge girmisti",
+    "kesinlesmisti",
 )
 AMOUNT_FUTURE_MARKERS = (
     "geliyor",
