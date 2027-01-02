@@ -117,6 +117,9 @@ def expected_amount_tl(signal_entry: dict[str, Any]) -> float | None:
     return value
 
 
+MIN_EXPECTED_CHANGE_NOTIFY_TL = 0.50
+
+
 def should_notify_expected_change(
     market_row: dict[str, Any],
     signal_entry: dict[str, Any],
@@ -130,7 +133,8 @@ def should_notify_expected_change(
     if str(signal_entry.get("direction") or "neutral").strip().lower() == "neutral":
         return False
 
-    if expected_amount_tl(signal_entry) is None:
+    amount = expected_amount_tl(signal_entry)
+    if amount is None or abs(amount) < MIN_EXPECTED_CHANGE_NOTIFY_TL:
         return False
 
     if is_single_source_low_confidence_signal(market_row, signal_entry):

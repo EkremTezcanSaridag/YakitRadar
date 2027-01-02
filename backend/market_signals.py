@@ -106,11 +106,17 @@ NEWS_MAX_AGE_HOURS = int(os.getenv("NEWS_MAX_AGE_HOURS", "24"))
 NEWS_FETCH_LIMIT = int(os.getenv("NEWS_FETCH_LIMIT", "50"))
 NEWS_PRICE_PATTERN = re.compile(r"(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:(?:TL|lira)\b|₺)", re.IGNORECASE)
 NEWS_BLOCKED_SOURCES = {
+    "instagram",
     "instagram.com",
+    "facebook",
     "facebook.com",
     "x.com",
+    "twitter",
     "twitter.com",
+    "youtube",
     "youtube.com",
+    "tiktok",
+    "tiktok.com",
 }
 NEWS_BLOCKED_KEYWORDS = [
     "arac muayene",
@@ -1467,6 +1473,9 @@ def build_market_signal(price_changes=None, previous_price_memory=None, previous
         previous_signals,
         calculated_at,
     )
+    active_before_suppression = {
+        item.get("fuel") for item in fuel_signals if item.get("direction") in {"increase", "decrease"}
+    }
     fuel_signals = suppress_already_realized_fuel_signals(
         fuel_signals,
         price_analysis.get("items"),
@@ -1491,6 +1500,11 @@ def build_market_signal(price_changes=None, previous_price_memory=None, previous
             item["timing"] = DEFAULT_TIMING
             item["effective_at"] = None
 
+    active_after_suppression = {
+        item.get("fuel") for item in fuel_signals if item.get("direction") in {"increase", "decrease"}
+    }
+    suppressed_any = active_after_suppression != active_before_suppression
+
     direction = derive_overall_direction(fuel_signals)
     if direction == "neutral":
         score = 0
@@ -1499,6 +1513,11 @@ def build_market_signal(price_changes=None, previous_price_memory=None, previous
         if ai_result:
             ai_result["direction"] = "neutral"
             ai_result["timing"] = DEFAULT_TIMING
+            ai_result["summary"] = ai_summary
+    elif suppressed_any:
+        ai_summary = resolve_market_summary(None, fuel_signals)
+        if ai_result:
+            ai_result["direction"] = direction
             ai_result["summary"] = ai_summary
     elif ai_summary and "(tutar belirsiz)" in ai_summary.lower():
         rebuilt_summary = resolve_market_summary(ai_summary, fuel_signals)
