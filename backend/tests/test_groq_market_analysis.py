@@ -931,3 +931,79 @@ class TestSuppressAlreadyRealizedSameDaySignals:
 
         assert result[0]["direction"] == "decrease"
         assert result[0]["expected_amount_tl"] == -1.7
+
+
+class TestPerFuelTimingIsolationAndRetrospectiveFilter:
+    def test_per_fuel_timing_does_not_leak_to_fuels_with_null_timing(self):
+        ref = datetime(2027, 1, 2, 17, 48, tzinfo=IST)
+        parsed = [
+            {
+                "fuel": "Motorin",
+                "direction": "increase",
+                "expected_amount": 1.66,
+                "expected_amount_tl": 1.66,
+                "timing": "5 Ocak Salı",
+            },
+            {
+                "fuel": "LPG",
+                "direction": "decrease",
+                "expected_amount": -4.0,
+                "expected_amount_tl": -4.0,
+                "timing": None,
+            },
+            {
+                "fuel": "Benzin",
+                "direction": "increase",
+                "expected_amount": 0.10,
+                "expected_amount_tl": 0.10,
+                "timing": None,
+            },
+        ]
+        news_items = [
+            {
+                "title": "5 Ocak Salı günü akaryakıt tabelaları değişecek",
+                "published_at_parsed": ref,
+                "bu_gece_already_applied": False,
+            },
+            {
+                "title": "Motorine 5 Ocak Salı günü 1,66 lira zam geliyor",
+                "published_at_parsed": ref,
+                "bu_gece_already_applied": False,
+            },
+        ]
+
+        mobile = build_mobile_fuel_signals(
+            parsed,
+            "high",
+            90,
+            timing="5 Ocak Salı",
+            reference_time=ref,
+            news_items=news_items,
+        )
+        by_fuel = {item["fuel"]: item for item in mobile}
+
+        assert by_fuel["Motorin"]["timing"] == "5 Ocak Salı"
+        assert by_fuel["Motorin"]["effective_at"] == datetime(2027, 1, 5, 0, 0, tzinfo=IST).isoformat()
+        assert by_fuel["LPG"]["timing"] == PENDING_TIMING
+        assert by_fuel["LPG"]["effective_at"] is None
+        assert by_fuel["Benzin"]["timing"] == PENDING_TIMING
+        assert by_fuel["Benzin"]["effective_at"] is None
+
+    def test_retrospective_ucuzlayan_amount_skipped_while_upcoming_zam_kept(self):
+        text = (
+            "Geçtiğimiz günlerde art arda yapılan indirimlerle 5,06 lira ucuzlayan motorinin "
+            "litre fiyatına 5 Ocak Salı gününden itibaren 1,66 lira zam yapılması öngörülüyor."
+        )
+        extracted = extract_price_amounts(text, normalize_text)
+        by_key = signals_by_fuel(extracted)
+
+        assert by_key == {("Motorin", "increase"): 1.66}
+
+    def test_blocks_social_media_source_names_without_tld(self):
+        from market_signals import is_blocked_news_source
+
+        assert is_blocked_news_source("Instagram") is True
+        assert is_blocked_news_source("Facebook") is True
+        assert is_blocked_news_source("YouTube") is True
+        assert is_blocked_news_source("Habertürk") is False
+        assert is_blocked_news_source("Haber Ekspres") is False

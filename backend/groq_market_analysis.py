@@ -218,6 +218,19 @@ AMOUNT_ALREADY_APPLIED_MARKERS = (
     "ucuzladi",
     "indirime gitti",
 )
+AMOUNT_RETROSPECTIVE_WINDOW_MARKERS = (
+    "ucuzlayan",
+    "zamlanan",
+    "yapilan indirim",
+    "yapilan zam",
+    "indirimle",
+    "indirimlerle",
+    "zamla",
+    "zamlarla",
+    "sonrasinda",
+    "ardindan",
+    "gectigimiz gunlerde",
+)
 AMOUNT_FUTURE_MARKERS = (
     "geliyor",
     "gelecek",
@@ -612,6 +625,12 @@ def is_cumulative_amount_context(normalized_text: str, start: int, end: int) -> 
 
 
 def is_already_applied_amount_context(normalized_text: str, start: int, end: int) -> bool:
+    immediate_start = max(0, start - 36)
+    immediate_end = min(len(normalized_text), end + 28)
+    immediate_window = normalized_text[immediate_start:immediate_end]
+    if _contains_any_marker(immediate_window, AMOUNT_RETROSPECTIVE_WINDOW_MARKERS):
+        return True
+
     sub_start, sub_end = _subclause_bounds(normalized_text, start, end)
     subclause = normalized_text[sub_start:sub_end]
     sub_has_future = _contains_any_marker(subclause, AMOUNT_FUTURE_MARKERS)
@@ -1270,6 +1289,8 @@ def infer_timing_from_news_items(
     fuel: str,
     news_items: list[dict[str, Any]] | None,
     reference_time: datetime,
+    *,
+    allow_general_fallback: bool = True,
 ) -> tuple[str, datetime] | None:
     """Infer an unambiguous future calendar timing from relevant news items when Groq omitted one."""
     if not news_items:
@@ -1292,7 +1313,7 @@ def infer_timing_from_news_items(
         norm_title = normalize_extraction_text(item.get("normalized_title") or raw_title)
         title_fuels = {mentioned for _, mentioned in iter_fuel_mentions(norm_title)}
         is_fuel_match = bool(fuel) and fuel in title_fuels
-        is_general_fuel = (not title_fuels or not fuel) and any(
+        is_general_fuel = allow_general_fallback and (not title_fuels or not fuel) and any(
             keyword in norm_title for keyword in ("akaryakit", "tabela", "pompa", "benzin", "motorin", "mazot", "lpg", "otogaz")
         )
         if not is_fuel_match and not is_general_fuel:
@@ -1314,7 +1335,7 @@ def infer_timing_from_news_items(
         else:
             general_akaryakit.append(candidate)
 
-    chosen_pool = fuel_specific or general_akaryakit
+    chosen_pool = fuel_specific or (general_akaryakit if allow_general_fallback else [])
     unique = list(dict.fromkeys(chosen_pool))
     if len(unique) == 1:
         return unique[0]
@@ -1820,6 +1841,8 @@ def resolve_candidate_timing(
     reference_time: datetime,
     fuel: str = "",
     news_items: list[dict[str, Any]] | None = None,
+    *,
+    allow_general_fallback: bool = True,
 ) -> tuple[str, datetime | None]:
     """Pick first non-stale future timing candidate, else infer from news items or return pending."""
     for raw_candidate in candidates:
@@ -1835,7 +1858,12 @@ def resolve_candidate_timing(
             return resolved_timing, resolved_effective_dt
 
     if news_items is not None:
-        inferred = infer_timing_from_news_items(fuel, news_items, reference_time)
+        inferred = infer_timing_from_news_items(
+            fuel,
+            news_items,
+            reference_time,
+            allow_general_fallback=allow_general_fallback,
+        )
         if inferred is not None:
             return inferred
 
@@ -1854,6 +1882,13 @@ def build_mobile_fuel_signals(
     mobile_signals = []
     reference_time = reference_time or datetime.now(ISTANBUL_TZ)
 
+    directional_entries = [
+        entry for entry in parsed_signals if entry.get("direction") in {"increase", "decrease"}
+    ]
+    has_mixed_per_fuel_timing = len(directional_entries) > 1 and any(
+        entry.get("timing") and not is_vague_timing(entry.get("timing")) for entry in directional_entries
+    )
+
     for signal in parsed_signals:
         direction = signal.get("direction", "neutral")
         fuel = signal.get("fuel", "Yakıt")
@@ -1871,12 +1906,18 @@ def build_mobile_fuel_signals(
             fuel_score = max(score, 85)
             fuel_confidence = confidence or DEFAULT_CONFIDENCE
             fuel_amount = amount if amount is not None else 0.0
+            own_timing = signal.get("timing")
+            use_shared_fallback = not (
+                has_mixed_per_fuel_timing and (not own_timing or is_vague_timing(own_timing))
+            )
+            candidates = (own_timing, timing_value) if use_shared_fallback else (own_timing,)
             fuel_timing, effective_dt = resolve_candidate_timing(
-                (signal.get("timing"), timing_value),
+                candidates,
                 signal_ref=signal_ref,
                 reference_time=reference_time,
                 fuel=fuel,
                 news_items=news_items,
+                allow_general_fallback=use_shared_fallback,
             )
 
         if effective_dt is not None:

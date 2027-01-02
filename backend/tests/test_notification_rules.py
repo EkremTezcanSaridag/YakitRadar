@@ -85,6 +85,29 @@ class TestExpectedChangeRules:
     def test_dedupe_key_per_day_and_fuel(self):
         assert expected_change_dedupe_key("2026-10-16", "Motorin") == "expected:2026-10-16:motorin"
 
+    def test_rejects_micro_expected_amount_below_threshold(self):
+        row = {
+            "confidence": "high",
+            "signals": [
+                {
+                    "fuel": "Benzin",
+                    "direction": "increase",
+                    "confidence": "high",
+                    "expected_amount_tl": 0.10,
+                    "timing": "5 Ocak Salı",
+                },
+                {
+                    "fuel": "Motorin",
+                    "direction": "increase",
+                    "confidence": "high",
+                    "expected_amount_tl": 0.50,
+                    "timing": "5 Ocak Salı",
+                },
+            ],
+        }
+        assert should_notify_expected_change(row, row["signals"][0]) is False
+        assert should_notify_expected_change(row, row["signals"][1]) is True
+
 
 class TestPendingPriceStaleness:
     def test_fresh_row_not_stale(self):
